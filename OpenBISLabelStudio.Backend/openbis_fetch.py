@@ -271,6 +271,19 @@ def _is_truthy_flag(value):
         return False
 
 
+_MISSING_STRINGS = frozenset({"none", "nan", "<na>", "nat", "null"})
+
+
+def _clean_prop_str(value) -> str:
+    """Convert an openBIS property or DataFrame cell to a clean string, treating missing/NaN values as empty."""
+    if _is_missing_cell(value):
+        return ""
+    text = str(value).strip()
+    if text.lower() in _MISSING_STRINGS:
+        return ""
+    return text
+
+
 def fetch_sample_types(openbis_url, token, session=None):
     try:
         o = session if session is not None else create_openbis_connection(openbis_url, token)
@@ -281,8 +294,8 @@ def fetch_sample_types(openbis_url, token, session=None):
             if _is_truthy_flag(row.get("managedInternally")):
                 continue
             code = str(row['code'])
-            desc = str(row.get('description') or '').strip()
-            if not desc or desc.lower() == 'none':
+            desc = _clean_prop_str(row.get('description'))
+            if not desc:
                 desc = code.replace('_', ' ').title()
             type_list.append({
                 "code": code,
@@ -385,11 +398,20 @@ def fetch_sample_details(openbis_url, token, perm_id, skip_eln: bool = False, se
                 try:
                     person_sample = o.get_sample(person_id)
                     p_props = person_sample.props() if callable(getattr(person_sample, 'props', None)) else getattr(person_sample, 'props', {})
-                    studied_by_name = str(p_props.get('name') or person_sample.permId or "")
-                    studied_by_username = str(p_props.get('username') or p_props.get('user_id') or p_props.get('user') or p_props.get('name') or person_sample.permId or "")
+                    if not isinstance(p_props, dict):
+                        try:
+                            p_props = dict(p_props)
+                        except Exception:
+                            p_props = {}
+                    studied_by_name = _clean_prop_str(p_props.get('name')) or _clean_prop_str(getattr(person_sample, 'permId', None))
+                    studied_by_username = (
+                        _clean_prop_str(p_props.get('username'))
+                        or _clean_prop_str(p_props.get('user_id'))
+                        or _clean_prop_str(p_props.get('user'))
+                    )
                 except Exception:
                     studied_by_name = str(person_id)
-                    studied_by_username = str(person_id)
+                    studied_by_username = ""
 
         # 3. Resolve Storage Location & Supplier Own Name
         storage_location = str(props.get('storage_field') or props.get('storage_location') or "").strip()

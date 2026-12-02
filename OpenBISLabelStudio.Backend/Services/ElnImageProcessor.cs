@@ -37,6 +37,34 @@ namespace OpenBISLabelStudio.Services
             }
 
             using Bitmap? trimmed = LoadAndTrimToContent(sourceImagePath);
+            return BuildPreparedPreviewFromTrimmed(trimmed, targetBoxWidthPx, targetBoxHeightPx);
+        }
+
+        /// <summary>
+        /// Loads an image from <paramref name="imageStream"/>, trims surrounding white/transparent padding,
+        /// converts colored heteroatom and thin strokes to crisp anti-aliased dark ink, and fits
+        /// the result proportionally within <paramref name="targetBoxWidthPx"/> by
+        /// <paramref name="targetBoxHeightPx"/>. Returns <c>null</c> if invalid or blank.
+        /// </summary>
+        public static Bitmap? BuildPreparedElnPreviewBitmap(
+            Stream imageStream,
+            int targetBoxWidthPx,
+            int targetBoxHeightPx)
+        {
+            if (imageStream == null || targetBoxWidthPx <= 0 || targetBoxHeightPx <= 0)
+            {
+                return null;
+            }
+
+            using Bitmap? trimmed = LoadAndTrimToContent(imageStream);
+            return BuildPreparedPreviewFromTrimmed(trimmed, targetBoxWidthPx, targetBoxHeightPx);
+        }
+
+        private static Bitmap? BuildPreparedPreviewFromTrimmed(
+            Bitmap? trimmed,
+            int targetBoxWidthPx,
+            int targetBoxHeightPx)
+        {
             if (trimmed == null)
             {
                 return null;
@@ -134,6 +162,17 @@ namespace OpenBISLabelStudio.Services
         private static Bitmap? LoadAndTrimToContent(string sourceImagePath)
         {
             using Bitmap? bounded = LoadBoundedWhiteBackedArgb(sourceImagePath);
+            return TrimBoundedBitmap(bounded);
+        }
+
+        private static Bitmap? LoadAndTrimToContent(Stream imageStream)
+        {
+            using Bitmap? bounded = LoadBoundedWhiteBackedArgb(imageStream);
+            return TrimBoundedBitmap(bounded);
+        }
+
+        private static Bitmap? TrimBoundedBitmap(Bitmap? bounded)
+        {
             if (bounded == null)
             {
                 return null;
@@ -158,7 +197,24 @@ namespace OpenBISLabelStudio.Services
             try
             {
                 using var fs = new FileStream(sourceImagePath, FileMode.Open, FileAccess.Read, FileShare.ReadWrite);
-                using Image original = Image.FromStream(fs, useEmbeddedColorManagement: false, validateImageData: true);
+                return LoadBoundedWhiteBackedArgb(fs);
+            }
+            catch
+            {
+                return null;
+            }
+        }
+
+        private static Bitmap? LoadBoundedWhiteBackedArgb(Stream imageStream)
+        {
+            if (imageStream == null)
+            {
+                return null;
+            }
+
+            try
+            {
+                using Image original = Image.FromStream(imageStream, useEmbeddedColorManagement: false, validateImageData: true);
                 if (original.Width <= 0 || original.Height <= 0)
                 {
                     return null;

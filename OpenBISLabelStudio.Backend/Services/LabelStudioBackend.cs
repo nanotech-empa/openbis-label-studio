@@ -119,11 +119,9 @@ namespace OpenBISLabelStudio.Backend.Services
 
                 existingByCode.TryGetValue(code, out ConfiguredOpenBisType? existing);
 
-                string displayName = !string.IsNullOrWhiteSpace(serverType.Description)
-                    ? serverType.Description.Trim()
-                    : (!string.IsNullOrWhiteSpace(existing?.DisplayName)
-                        ? existing.DisplayName.Trim()
-                        : AppConfigService.FormatFriendlyName(code));
+                string displayName = !IsMissingDisplayName(serverType.Description)
+                    ? serverType.Description!.Trim()
+                    : NormalizeTypeDisplayName(existing?.DisplayName, code);
 
                 LabelTemplateProfile profile = existing != null && Enum.IsDefined(typeof(LabelTemplateProfile), existing.TemplateProfile)
                     ? existing.TemplateProfile
@@ -158,9 +156,7 @@ namespace OpenBISLabelStudio.Backend.Services
                 result.Add(new ConfiguredOpenBisType
                 {
                     Code = code,
-                    DisplayName = string.IsNullOrWhiteSpace(existing.DisplayName)
-                        ? AppConfigService.FormatFriendlyName(code)
-                        : existing.DisplayName.Trim(),
+                    DisplayName = NormalizeTypeDisplayName(existing.DisplayName, code),
                     TemplateProfile = profile
                 });
             }
@@ -475,19 +471,14 @@ namespace OpenBISLabelStudio.Backend.Services
                 {
                     IsSelected = true,
                     Code = code,
-                    DisplayName = string.IsNullOrWhiteSpace(savedType.DisplayName)
-                        ? AppConfigService.FormatFriendlyName(code)
-                        : savedType.DisplayName.Trim(),
+                    DisplayName = NormalizeTypeDisplayName(savedType.DisplayName, code),
                     TemplateProfile = Enum.IsDefined(typeof(LabelTemplateProfile), savedType.TemplateProfile)
                         ? savedType.TemplateProfile
                         : GetDefaultProfileForCode(code)
                 });
             }
 
-            List<ObjectTypeRowDto> sortedRows = rows
-                .OrderBy(r => r.DisplayName, StringComparer.CurrentCultureIgnoreCase)
-                .ThenBy(r => r.Code, StringComparer.CurrentCultureIgnoreCase)
-                .ToList();
+            List<ObjectTypeRowDto> sortedRows = SortObjectTypeRows(rows);
 
             var snapshot = new SettingsSnapshotDto
             {
@@ -571,15 +562,14 @@ namespace OpenBISLabelStudio.Backend.Services
                     .ToList();
 
                 List<ConfiguredOpenBisType> merged = BuildInitialTypeRows(validServerTypes, existingSnapshot);
-                List<ObjectTypeRowDto> mergedRows = merged
-                    .Select(item => new ObjectTypeRowDto
+                List<ObjectTypeRowDto> mergedRows = SortObjectTypeRows(
+                    merged.Select(item => new ObjectTypeRowDto
                     {
                         IsSelected = checkedCodes.Contains(item.Code),
                         Code = item.Code,
                         DisplayName = item.DisplayName,
                         TemplateProfile = item.TemplateProfile
-                    })
-                    .ToList();
+                    }));
 
                 return new ServerTypeSyncResult
                 {
@@ -1499,9 +1489,7 @@ namespace OpenBISLabelStudio.Backend.Services
                 .Select(t =>
                 {
                     string cleanCode = t.Code.Trim();
-                    string displayText = string.IsNullOrWhiteSpace(t.DisplayName)
-                        ? AppConfigService.FormatFriendlyName(cleanCode)
-                        : t.DisplayName.Trim();
+                    string displayText = NormalizeTypeDisplayName(t.DisplayName, cleanCode);
                     return new TypeOptionDto
                     {
                         Code = cleanCode,
@@ -1532,9 +1520,9 @@ namespace OpenBISLabelStudio.Backend.Services
                 if (serverType != null
                     && !serverType.ManagedInternally
                     && !string.IsNullOrWhiteSpace(serverType.Code)
-                    && !string.IsNullOrWhiteSpace(serverType.Description))
+                    && !IsMissingDisplayName(serverType.Description))
                 {
-                    descriptionsByCode[serverType.Code.Trim()] = serverType.Description.Trim();
+                    descriptionsByCode[serverType.Code.Trim()] = serverType.Description!.Trim();
                 }
             }
 
@@ -1546,10 +1534,16 @@ namespace OpenBISLabelStudio.Backend.Services
                     continue;
                 }
 
-                if (descriptionsByCode.TryGetValue(configured.Code.Trim(), out string? desc)
+                string cleanCode = configured.Code.Trim();
+                if (descriptionsByCode.TryGetValue(cleanCode, out string? desc)
                     && !string.Equals(configured.DisplayName, desc, StringComparison.Ordinal))
                 {
                     configured.DisplayName = desc;
+                    anyChanged = true;
+                }
+                else if (IsMissingDisplayName(configured.DisplayName))
+                {
+                    configured.DisplayName = AppConfigService.FormatFriendlyName(cleanCode);
                     anyChanged = true;
                 }
             }
@@ -1572,14 +1566,43 @@ namespace OpenBISLabelStudio.Backend.Services
                     return new ConfiguredOpenBisType
                     {
                         Code = code,
-                        DisplayName = string.IsNullOrWhiteSpace(r.DisplayName)
-                            ? AppConfigService.FormatFriendlyName(code)
-                            : r.DisplayName.Trim(),
+                        DisplayName = NormalizeTypeDisplayName(r.DisplayName, code),
                         TemplateProfile = Enum.IsDefined(typeof(LabelTemplateProfile), r.TemplateProfile)
                             ? r.TemplateProfile
                             : GetDefaultProfileForCode(code)
                     };
                 })
+                .ToList();
+        }
+
+        private static bool IsMissingDisplayName(string? value)
+        {
+            if (string.IsNullOrWhiteSpace(value))
+            {
+                return true;
+            }
+
+            string trimmed = value.Trim();
+            return trimmed.Equals("nan", StringComparison.OrdinalIgnoreCase)
+                   || trimmed.Equals("none", StringComparison.OrdinalIgnoreCase)
+                   || trimmed.Equals("<na>", StringComparison.OrdinalIgnoreCase)
+                   || trimmed.Equals("nat", StringComparison.OrdinalIgnoreCase)
+                   || trimmed.Equals("null", StringComparison.OrdinalIgnoreCase);
+        }
+
+        private static string NormalizeTypeDisplayName(string? rawDisplayName, string code)
+        {
+            return IsMissingDisplayName(rawDisplayName)
+                ? AppConfigService.FormatFriendlyName(code)
+                : rawDisplayName!.Trim();
+        }
+
+        private static List<ObjectTypeRowDto> SortObjectTypeRows(IEnumerable<ObjectTypeRowDto> rows)
+        {
+            return rows
+                .OrderByDescending(r => r.IsSelected)
+                .ThenBy(r => r.DisplayName, StringComparer.CurrentCultureIgnoreCase)
+                .ThenBy(r => r.Code, StringComparer.CurrentCultureIgnoreCase)
                 .ToList();
         }
 

@@ -579,4 +579,95 @@ def test_fetch_sample_details_includes_evaporation_temperature_raw():
     assert res["details"]["evaporationTemperatureRaw"] == "250°C (1 A/min)"
 
 
+def test_fetch_sample_details_leaves_username_empty_when_missing():
+    # 1. Person sample has full name but no username/user_id/user -> studiedByUsername must be ""
+    sample = MagicMock(permId="2026-USER-1", type="SUBSTANCE", registrator="admin", parents=[])
+    sample.props = MagicMock(
+        return_value={"empa_number": "100", "batch": "a", "studied_by": "PERSON-1"},
+        evaporation_temperatures=None,
+    )
+    person_no_username = MagicMock(permId="PERSON-1")
+    person_no_username.props = MagicMock(return_value={"name": "Jane Doe"})
+
+    client = MagicMock()
+    client.get_sample.side_effect = lambda pid: sample if pid == "2026-USER-1" else person_no_username
+
+    with patch.object(openbis_fetch, "create_openbis_connection", return_value=client):
+        res = openbis_fetch.fetch_sample_details("https://openbis.example.org", "tok", "2026-USER-1", skip_eln=True)
+
+    assert res["success"] is True
+    assert res["details"]["studiedByName"] == "Jane Doe"
+    assert res["details"]["studiedBy"] == "Jane Doe"
+    assert res["details"]["studiedByUsername"] == ""
+
+    # 2. Person lookup exception -> studiedByUsername must still be "" (never person_id)
+    client_err = MagicMock()
+    def _get_or_fail(pid):
+        if pid == "2026-USER-1":
+            return sample
+        raise RuntimeError("person not found")
+    client_err.get_sample.side_effect = _get_or_fail
+
+    with patch.object(openbis_fetch, "create_openbis_connection", return_value=client_err):
+        res_err = openbis_fetch.fetch_sample_details("https://openbis.example.org", "tok", "2026-USER-1", skip_eln=True)
+
+    assert res_err["success"] is True
+    assert res_err["details"]["studiedByName"] == "PERSON-1"
+    assert res_err["details"]["studiedByUsername"] == ""
+
+    # 3. Person has NaN username -> treated as missing ("")
+    person_nan = MagicMock(permId="PERSON-1")
+    person_nan.props = MagicMock(return_value={"name": "Jane Doe", "username": float("nan")})
+    client_nan = MagicMock()
+    client_nan.get_sample.side_effect = lambda pid: sample if pid == "2026-USER-1" else person_nan
+
+    with patch.object(openbis_fetch, "create_openbis_connection", return_value=client_nan):
+        res_nan = openbis_fetch.fetch_sample_details("https://openbis.example.org", "tok", "2026-USER-1", skip_eln=True)
+
+    assert res_nan["success"] is True
+    assert res_nan["details"]["studiedByUsername"] == ""
+
+    # 4. Person has explicit username -> preserved cleanly
+    person_ok = MagicMock(permId="PERSON-1")
+    person_ok.props = MagicMock(return_value={"name": "Jane Doe", "username": "jdoe"})
+    client_ok = MagicMock()
+    client_ok.get_sample.side_effect = lambda pid: sample if pid == "2026-USER-1" else person_ok
+
+    with patch.object(openbis_fetch, "create_openbis_connection", return_value=client_ok):
+        res_ok = openbis_fetch.fetch_sample_details("https://openbis.example.org", "tok", "2026-USER-1", skip_eln=True)
+
+    assert res_ok["success"] is True
+    assert res_ok["details"]["studiedByName"] == "Jane Doe"
+    assert res_ok["details"]["studiedByUsername"] == "jdoe"
+
+
+def test_fetch_sample_types_sanitizes_pandas_nan_descriptions():
+    class _FakeDf:
+        def __init__(self, rows):
+            self._rows = rows
+
+        def iterrows(self):
+            return enumerate(self._rows)
+
+    fake_types = MagicMock()
+    fake_types.df = _FakeDf([
+        {"code": "STORAGE", "description": float("nan"), "managedInternally": False},
+        {"code": "STORAGE_POSITION", "description": "nan", "managedInternally": False},
+        {"code": "ENTRY", "description": None, "managedInternally": False},
+        {"code": "SUBSTANCE", "description": "Substance", "managedInternally": False},
+    ])
+    client = MagicMock()
+    client.get_sample_types.return_value = fake_types
+
+    with patch.object(openbis_fetch, "create_openbis_connection", return_value=client):
+        res = openbis_fetch.fetch_sample_types("https://openbis.example.org", "tok")
+
+    assert res["success"] is True
+    by_code = {item["code"]: item["description"] for item in res["types"]}
+    assert by_code["STORAGE"] == "Storage"
+    assert by_code["STORAGE_POSITION"] == "Storage Position"
+    assert by_code["ENTRY"] == "Entry"
+    assert by_code["SUBSTANCE"] == "Substance"
+
+
 

@@ -136,5 +136,31 @@ namespace OpenBISLabelStudio
 
             return (minClient, maxClient);
         }
+
+        /// <summary>
+        /// Selects the window's initial default outer size as its maximum comfortable size,
+        /// clamped safely to <paramref name="workingArea"/> so smaller or high-DPI monitors
+        /// never clip controls off-screen, while never shrinking below <paramref name="minOuterSize"/>.
+        /// </summary>
+        public static Size ComputeDefaultWindowOuterSize(
+            Size minOuterSize,
+            Size maxOuterSize,
+            Rectangle workingArea)
+        {
+            int targetW = Math.Max(minOuterSize.Width, maxOuterSize.Width);
+            int targetH = Math.Max(minOuterSize.Height, maxOuterSize.Height);
+
+            if (workingArea.Width > 0)
+            {
+                targetW = Math.Clamp(workingArea.Width, minOuterSize.Width, targetW);
+            }
+
+            if (workingArea.Height > 0)
+            {
+                targetH = Math.Clamp(workingArea.Height, minOuterSize.Height, targetH);
+            }
+
+            return new Size(targetW, targetH);
+        }
     }
 }

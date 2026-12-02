@@ -5,6 +5,7 @@ using System.Drawing;
 using System.Drawing.Drawing2D;
 using System.Drawing.Imaging;
 using System.Drawing.Printing;
+using System.Drawing.Text;
 using System.Globalization;
 using System.IO;
 using System.IO.Compression;
@@ -31,6 +32,8 @@ namespace OpenBISLabelStudio.Services
     {
         public const int ExportResolutionDpi = 360;
         public const int PreviewExportResolutionDpi = 720;
+        public static readonly Color PreviewCanvasBackColor = Color.FromArgb(237, 237, 238);
+        private static readonly Color PrintableMarginGuideColor = Color.FromArgb(130, 130, 130);
         private const string DefaultFreeTextPlaceholder = "Free text placeholder";
         private const string TransparentPngFileName = "openbis_transparent_1x1.png";
         private static readonly Encoding Utf8NoBom = new UTF8Encoding(encoderShouldEmitUTF8Identifier: false);
@@ -74,12 +77,29 @@ namespace OpenBISLabelStudio.Services
         /// Uses an out-of-process worker when templates exist and the main app executable is available
         /// (because b-PAC's COM DLL has no ThreadingModel and otherwise marshals onto the UI STA thread).
         /// </summary>
-        public async Task<Image> RenderTemplatePreviewAsync(
+        public Task<Image> RenderTemplatePreviewAsync(
             LabelTemplateType slot,
             LabelTemplateProfile profile,
             SampleDetailsDto details,
             string freeText = "",
             CancellationToken cancellationToken = default)
+        {
+            return RenderTemplatePreviewInternalAsync(
+                slot,
+                profile,
+                details,
+                freeText,
+                preserveTemplateElnImage: false,
+                cancellationToken);
+        }
+
+        private async Task<Image> RenderTemplatePreviewInternalAsync(
+            LabelTemplateType slot,
+            LabelTemplateProfile profile,
+            SampleDetailsDto details,
+            string freeText,
+            bool preserveTemplateElnImage,
+            CancellationToken cancellationToken)
         {
             ArgumentNullException.ThrowIfNull(details);
             cancellationToken.ThrowIfCancellationRequested();
@@ -104,6 +124,7 @@ namespace OpenBISLabelStudio.Services
                         profile,
                         details,
                         freeText,
+                        preserveTemplateElnImage,
                         cancellationToken).ConfigureAwait(false);
                 }
             }
@@ -124,7 +145,13 @@ namespace OpenBISLabelStudio.Services
 
                     try
                     {
-                        Image image = RenderTemplatePreview(slot, profile, details, freeText);
+                        Image image = RenderTemplatePreviewCore(
+                            slot,
+                            profile,
+                            details,
+                            freeText,
+                            reusableDoc: null,
+                            preserveTemplateElnImage: preserveTemplateElnImage);
                         tcs.TrySetResult(image);
                     }
                     catch (Exception ex)
@@ -153,12 +180,29 @@ namespace OpenBISLabelStudio.Services
         /// Reads worker-generated PNG bytes directly when available and disposes temporary GDI+ bitmaps
         /// on fallback or in-process STA renders.
         /// </summary>
-        public virtual async Task<byte[]> RenderTemplatePreviewPngAsync(
+        public virtual Task<byte[]> RenderTemplatePreviewPngAsync(
             LabelTemplateType slot,
             LabelTemplateProfile profile,
             SampleDetailsDto details,
             string freeText = "",
             CancellationToken cancellationToken = default)
+        {
+            return RenderTemplatePreviewPngInternalAsync(
+                slot,
+                profile,
+                details,
+                freeText,
+                preserveTemplateElnImage: false,
+                cancellationToken);
+        }
+
+        private async Task<byte[]> RenderTemplatePreviewPngInternalAsync(
+            LabelTemplateType slot,
+            LabelTemplateProfile profile,
+            SampleDetailsDto details,
+            string freeText,
+            bool preserveTemplateElnImage,
+            CancellationToken cancellationToken)
         {
             ArgumentNullException.ThrowIfNull(details);
             cancellationToken.ThrowIfCancellationRequested();
@@ -183,16 +227,18 @@ namespace OpenBISLabelStudio.Services
                         profile,
                         details,
                         freeText,
+                        preserveTemplateElnImage,
                         cancellationToken).ConfigureAwait(false);
                     return workerResult.PngBytes;
                 }
             }
 
-            using Image rendered = await RenderTemplatePreviewAsync(
+            using Image rendered = await RenderTemplatePreviewInternalAsync(
                 slot,
                 profile,
                 details,
                 freeText,
+                preserveTemplateElnImage,
                 cancellationToken).ConfigureAwait(false);
             return EncodeImageAsPngBytes(rendered);
         }
@@ -325,6 +371,9 @@ namespace OpenBISLabelStudio.Services
             [JsonProperty("outPath")]
             public string OutPath { get; set; } = "";
 
+            [JsonProperty("preserveTemplateElnImage")]
+            public bool PreserveTemplateElnImage { get; set; }
+
             [JsonProperty("jobs")]
             public List<LabelPrintJobRequest>? Jobs { get; set; }
         }
@@ -420,7 +469,8 @@ namespace OpenBISLabelStudio.Services
                             req.Profile,
                             req.Details,
                             req.FreeText ?? "",
-                            sharedDoc);
+                            sharedDoc,
+                            preserveTemplateElnImage: req.PreserveTemplateElnImage);
                         renderedResult.Image.Save(req.OutPath, ImageFormat.Png);
 
                         response = new PreviewWorkerResponse
@@ -473,7 +523,7 @@ namespace OpenBISLabelStudio.Services
                     using Image cached = Image.FromStream(fs);
                     if (cached.Width > 0 && cached.Height > 0)
                     {
-                        return new Bitmap(cached);
+                        return CloneBitmapPreservingResolution(cached);
                     }
                 }
                 catch
@@ -483,7 +533,7 @@ namespace OpenBISLabelStudio.Services
             }
 
             SampleDetailsDto example = BuildExampleSampleDetails(profile);
-            string exampleFreeText = profile == LabelTemplateProfile.Generic ? "Batch #4 / Substrate" : "";
+            string exampleFreeText = profile == LabelTemplateProfile.Generic ? "Free Text" : "";
 
             string? workerExe = _installedPrintersProvider == null ? ResolvePreviewWorkerExecutablePath() : null;
             if (!string.IsNullOrEmpty(workerExe))
@@ -494,6 +544,7 @@ namespace OpenBISLabelStudio.Services
                     profile,
                     example,
                     exampleFreeText,
+                    preserveTemplateElnImage: true,
                     cancellationToken).ConfigureAwait(false);
 
                 if (renderedResult.IsTemplateRender && !string.IsNullOrEmpty(cachePath))
@@ -504,7 +555,13 @@ namespace OpenBISLabelStudio.Services
                 return renderedResult.Image;
             }
 
-            return await RenderTemplatePreviewAsync(slot, profile, example, exampleFreeText, cancellationToken).ConfigureAwait(false);
+            return await RenderTemplatePreviewInternalAsync(
+                slot,
+                profile,
+                example,
+                exampleFreeText,
+                preserveTemplateElnImage: true,
+                cancellationToken).ConfigureAwait(false);
         }
 
         /// <summary>
@@ -554,7 +611,7 @@ namespace OpenBISLabelStudio.Services
             }
 
             SampleDetailsDto example = BuildExampleSampleDetails(profile);
-            string exampleFreeText = profile == LabelTemplateProfile.Generic ? "Batch #4 / Substrate" : "";
+            string exampleFreeText = profile == LabelTemplateProfile.Generic ? "Free Text" : "";
 
             string? workerExe = _installedPrintersProvider == null ? ResolvePreviewWorkerExecutablePath() : null;
             if (!string.IsNullOrEmpty(workerExe))
@@ -565,6 +622,7 @@ namespace OpenBISLabelStudio.Services
                     profile,
                     example,
                     exampleFreeText,
+                    preserveTemplateElnImage: true,
                     cancellationToken).ConfigureAwait(false);
 
                 if (renderedResult.IsTemplateRender && !string.IsNullOrEmpty(cachePath))
@@ -575,7 +633,13 @@ namespace OpenBISLabelStudio.Services
                 return renderedResult.PngBytes;
             }
 
-            return await RenderTemplatePreviewPngAsync(slot, profile, example, exampleFreeText, cancellationToken).ConfigureAwait(false);
+            return await RenderTemplatePreviewPngInternalAsync(
+                slot,
+                profile,
+                example,
+                exampleFreeText,
+                preserveTemplateElnImage: true,
+                cancellationToken).ConfigureAwait(false);
         }
 
         private async Task<Image> RenderViaWorkerProcessAsync(
@@ -584,6 +648,7 @@ namespace OpenBISLabelStudio.Services
             LabelTemplateProfile profile,
             SampleDetailsDto details,
             string freeText,
+            bool preserveTemplateElnImage,
             CancellationToken cancellationToken)
         {
             var result = await RenderViaWorkerProcessCoreAsync(
@@ -592,6 +657,7 @@ namespace OpenBISLabelStudio.Services
                 profile,
                 details,
                 freeText,
+                preserveTemplateElnImage,
                 cancellationToken).ConfigureAwait(false);
             return result.Image;
         }
@@ -602,6 +668,7 @@ namespace OpenBISLabelStudio.Services
             LabelTemplateProfile profile,
             SampleDetailsDto details,
             string freeText,
+            bool preserveTemplateElnImage,
             CancellationToken cancellationToken)
         {
             var pngResult = await RenderViaWorkerProcessPngCoreAsync(
@@ -610,11 +677,12 @@ namespace OpenBISLabelStudio.Services
                 profile,
                 details,
                 freeText,
+                preserveTemplateElnImage,
                 cancellationToken).ConfigureAwait(false);
 
             using var ms = new MemoryStream(pngResult.PngBytes, writable: false);
             using Image loaded = Image.FromStream(ms);
-            return (new Bitmap(loaded), pngResult.IsTemplateRender);
+            return (CloneBitmapPreservingResolution(loaded), pngResult.IsTemplateRender);
         }
 
         private async Task<(byte[] PngBytes, bool IsTemplateRender)> RenderViaWorkerProcessPngCoreAsync(
@@ -623,6 +691,7 @@ namespace OpenBISLabelStudio.Services
             LabelTemplateProfile profile,
             SampleDetailsDto details,
             string freeText,
+            bool preserveTemplateElnImage,
             CancellationToken cancellationToken)
         {
             string outPath = Path.Combine(Path.GetTempPath(), $"openbis_worker_preview_{slot}_{Guid.NewGuid():N}.png");
@@ -637,7 +706,8 @@ namespace OpenBISLabelStudio.Services
                     Profile = profile,
                     Details = details,
                     FreeText = freeText ?? "",
-                    OutPath = outPath
+                    OutPath = outPath,
+                    PreserveTemplateElnImage = preserveTemplateElnImage
                 };
 
                 PreviewWorkerResponse response = await SendWorkerRequestAsync(workerExePath, request, cancellationToken).ConfigureAwait(false);
@@ -1166,9 +1236,16 @@ namespace OpenBISLabelStudio.Services
             LabelTemplateProfile profile,
             SampleDetailsDto details,
             string freeText,
-            bpac.Document? reusableDoc)
+            bpac.Document? reusableDoc,
+            bool preserveTemplateElnImage = false)
         {
-            return RenderTemplatePreviewWithStatusCore(slot, profile, details, freeText, reusableDoc).Image;
+            return RenderTemplatePreviewWithStatusCore(
+                slot,
+                profile,
+                details,
+                freeText,
+                reusableDoc,
+                preserveTemplateElnImage).Image;
         }
 
         private RenderedTemplateOutcome RenderTemplatePreviewWithStatusCore(
@@ -1176,7 +1253,8 @@ namespace OpenBISLabelStudio.Services
             LabelTemplateProfile profile,
             SampleDetailsDto details,
             string freeText,
-            bpac.Document? reusableDoc)
+            bpac.Document? reusableDoc,
+            bool preserveTemplateElnImage = false)
         {
             ArgumentNullException.ThrowIfNull(details);
 
@@ -1207,15 +1285,32 @@ namespace OpenBISLabelStudio.Services
                     out double verticalPt,
                     out string? designedPrinter);
 
+                double leftMarginPt = 0;
+                double topMarginPt = 0;
+                double rightMarginPt = 0;
+                double bottomMarginPt = 0;
+                if (hasPaperSize)
+                {
+                    // Read template margins BEFORE b-PAC doc.Open() acquires an exclusive file lock on templatePath.
+                    TryReadLbxPaperMarginsPt(
+                        templatePath,
+                        out leftMarginPt,
+                        out topMarginPt,
+                        out rightMarginPt,
+                        out bottomMarginPt);
+                }
+
                 double elnXPt = 0;
                 double elnYPt = 0;
                 double elnWPt = 0;
                 double elnHPt = 0;
                 double elnAngleDeg = 0;
-                bool hasElnBounds = profile == LabelTemplateProfile.Molecule
-                                    && slot == LabelTemplateType.Flask24mm
-                                    && !string.IsNullOrEmpty(details.ElnPreviewPath)
-                                    && File.Exists(details.ElnPreviewPath)
+                bool hasRealElnImage = !string.IsNullOrEmpty(details.ElnPreviewPath)
+                                       && File.Exists(details.ElnPreviewPath);
+                bool wantsElnOverlay = profile == LabelTemplateProfile.Molecule
+                                       && slot == LabelTemplateType.Flask24mm
+                                       && (hasRealElnImage || preserveTemplateElnImage);
+                bool hasElnBounds = wantsElnOverlay
                                     && TryReadLbxElnPreviewBoundsPt(
                                         templatePath,
                                         out elnXPt,
@@ -1229,10 +1324,25 @@ namespace OpenBISLabelStudio.Services
                 {
                     int overlayBoxW = Math.Max(1, (int)Math.Round(elnWPt * PreviewExportResolutionDpi / 72.0, MidpointRounding.AwayFromZero));
                     int overlayBoxH = Math.Max(1, (int)Math.Round(elnHPt * PreviewExportResolutionDpi / 72.0, MidpointRounding.AwayFromZero));
-                    elnOverlayBitmap = ElnImageProcessor.BuildPreparedElnPreviewBitmap(
-                        details.ElnPreviewPath,
-                        overlayBoxW,
-                        overlayBoxH);
+                    if (hasRealElnImage)
+                    {
+                        elnOverlayBitmap = ElnImageProcessor.BuildPreparedElnPreviewBitmap(
+                            details.ElnPreviewPath,
+                            overlayBoxW,
+                            overlayBoxH);
+                    }
+                    else if (preserveTemplateElnImage)
+                    {
+                        byte[]? embeddedImageBytes = TryReadLbxElnEmbeddedImageBytes(templatePath);
+                        if (embeddedImageBytes != null && embeddedImageBytes.Length > 0)
+                        {
+                            using var embeddedStream = new MemoryStream(embeddedImageBytes, writable: false);
+                            elnOverlayBitmap = ElnImageProcessor.BuildPreparedElnPreviewBitmap(
+                                embeddedStream,
+                                overlayBoxW,
+                                overlayBoxH);
+                        }
+                    }
                 }
 
                 string effectiveTemplatePath = templatePath;
@@ -1265,7 +1375,8 @@ namespace OpenBISLabelStudio.Services
                     details,
                     freeText,
                     preparedElnImagePath: null,
-                    suppressElnPreviewForOverlay: elnOverlayBitmap != null);
+                    suppressElnPreviewForOverlay: elnOverlayBitmap != null,
+                    preserveTemplateElnImage: preserveTemplateElnImage);
 
                 tempPreviewFile = Path.Combine(
                     Path.GetTempPath(),
@@ -1289,7 +1400,7 @@ namespace OpenBISLabelStudio.Services
                                            && (exportedBitmap.Width > expectedWidthPx * 1.35
                                                || exportedBitmap.Height > expectedHeightPx * 1.35);
 
-                Bitmap resultBitmap = hasPaperSize
+                using Bitmap resultBitmap = hasPaperSize
                     ? CropFallbackExportBitmap(exportedBitmap, expectedWidthPx, expectedHeightPx)
                     : new Bitmap(exportedBitmap);
 
@@ -1325,7 +1436,16 @@ namespace OpenBISLabelStudio.Services
                         GraphicsUnit.Pixel);
                 }
 
-                return new RenderedTemplateOutcome(resultBitmap, true);
+                Bitmap framedPreview = ApplyPtouchPreviewFrame(
+                    resultBitmap,
+                    hasPaperSize ? horizontalPt : 0,
+                    hasPaperSize ? verticalPt : 0,
+                    leftMarginPt,
+                    topMarginPt,
+                    rightMarginPt,
+                    bottomMarginPt);
+
+                return new RenderedTemplateOutcome(framedPreview, true);
             }
             catch (Exception ex)
             {
@@ -1362,12 +1482,18 @@ namespace OpenBISLabelStudio.Services
         public Dictionary<LabelTemplateType, Image> RenderExamplePreviews(LabelTemplateProfile profile)
         {
             SampleDetailsDto example = BuildExampleSampleDetails(profile);
-            string exampleFreeText = profile == LabelTemplateProfile.Generic ? "Batch #4 / Substrate" : "";
+            string exampleFreeText = profile == LabelTemplateProfile.Generic ? "Free Text" : "";
 
             var previews = new Dictionary<LabelTemplateType, Image>();
             foreach (LabelTemplateType slot in Enum.GetValues<LabelTemplateType>())
             {
-                previews[slot] = RenderTemplatePreview(slot, profile, example, exampleFreeText);
+                previews[slot] = RenderTemplatePreviewCore(
+                    slot,
+                    profile,
+                    example,
+                    exampleFreeText,
+                    reusableDoc: null,
+                    preserveTemplateElnImage: true);
             }
 
             return previews;
@@ -1384,28 +1510,44 @@ namespace OpenBISLabelStudio.Services
                 {
                     PermId = "20261113-EX01",
                     SampleType = "SUBSTANCE",
-                    Name = "CuPc-F16",
-                    StudiedBy = "Jane Doe",
-                    StudiedByName = "Jane Doe",
-                    StudiedByUsername = "jdoe",
-                    StorageLocation = "Cabinet A-3",
-                    SupplierOwnName = "Sigma-Aldrich",
-                    EvaporationTemperature = "520 K",
-                    SpecialStorageConditions = new List<string> { "POISONOUS", "DRY" },
+                    Name = "Name",
+                    StudiedBy = "Full name",
+                    StudiedByName = "Full name",
+                    StudiedByUsername = "username",
+                    StorageLocation = "St. Loc",
+                    SupplierOwnName = "Sup Own Name",
+                    EvaporationTemperature = "250°C",
+                    SpecialStorageConditions = new List<string>
+                    {
+                        "POISONOUS",
+                        "FLAMMABLE",
+                        "DARK",
+                        "DRY",
+                        "FREEZER",
+                        "FRIDGE",
+                        "NO_OXYGEN",
+                        "TIGHTLY_CLOSED"
+                    },
                     IconFlags = new IconFlagsDto
                     {
                         Poisonous = true,
-                        Dry = true
+                        Flammable = true,
+                        Dark = true,
+                        Dry = true,
+                        Freezer = true,
+                        Fridge = true,
+                        NoOxygen = true,
+                        TightlyClosed = true
                     }
                 },
                 LabelTemplateProfile.Generic => new SampleDetailsDto
                 {
                     PermId = "20261113-EX02",
                     SampleType = "SAMPLE",
-                    Name = "Sample-001",
-                    StudiedBy = "Jane Doe",
-                    StudiedByName = "Jane Doe",
-                    StudiedByUsername = "jdoe"
+                    Name = "Name",
+                    StudiedBy = "Full name",
+                    StudiedByName = "Full name",
+                    StudiedByUsername = "username"
                 },
                 _ => throw new ArgumentOutOfRangeException(nameof(profile), $"Unsupported template profile: {profile}")
             };
@@ -1472,10 +1614,21 @@ namespace OpenBISLabelStudio.Services
             catch (ExternalException)
             {
                 ms.SetLength(0);
-                using var clone = new Bitmap(image);
+                using Bitmap clone = CloneBitmapPreservingResolution(image);
                 clone.Save(ms, ImageFormat.Png);
                 return ms.ToArray();
             }
+        }
+
+        private static Bitmap CloneBitmapPreservingResolution(Image source)
+        {
+            var clone = new Bitmap(source);
+            if (source.HorizontalResolution > 0 && source.VerticalResolution > 0)
+            {
+                clone.SetResolution(source.HorizontalResolution, source.VerticalResolution);
+            }
+
+            return clone;
         }
 
         private static bool HasValidPngHeader(byte[] bytes)
@@ -1549,7 +1702,7 @@ namespace OpenBISLabelStudio.Services
                 bool hasBrother = installedPrinters.Any(p => !string.IsNullOrWhiteSpace(p) && p.Contains("Brother", StringComparison.OrdinalIgnoreCase));
                 string printerMode = hasBrother ? "brother" : "pdf";
                 string cacheDir = Path.Combine(Path.GetTempPath(), "openbis_example_preview_cache");
-                string fileName = $"{profile}_{slot}_{info.Length}_{info.LastWriteTimeUtc.Ticks}_{PreviewExportResolutionDpi}_{printerMode}_v3.png";
+                string fileName = $"{profile}_{slot}_{info.Length}_{info.LastWriteTimeUtc.Ticks}_{PreviewExportResolutionDpi}_{printerMode}_v7.png";
                 return Path.Combine(cacheDir, fileName);
             }
             catch
@@ -1748,21 +1901,14 @@ namespace OpenBISLabelStudio.Services
             string message,
             Color messageColor)
         {
-            (int width, int height) = slot switch
-            {
-                LabelTemplateType.SmallBox12mm => (300, 120),
-                LabelTemplateType.Magnet12mm => (320, 120),
-                LabelTemplateType.Flask24mm => (320, 150),
-                _ => (320, 120)
-            };
+            const int width = 640;
+            const int height = 260;
 
             var bitmap = new Bitmap(width, height, PixelFormat.Format32bppArgb);
             using Graphics g = Graphics.FromImage(bitmap);
             g.SmoothingMode = SmoothingMode.AntiAlias;
-            g.Clear(Color.White);
-
-            using var borderPen = new Pen(Color.DarkGray, 1.5f);
-            g.DrawRectangle(borderPen, 1, 1, width - 3, height - 3);
+            g.TextRenderingHint = TextRenderingHint.AntiAliasGridFit;
+            g.Clear(PreviewCanvasBackColor);
 
             string slotLabel = slot switch
             {
@@ -1776,15 +1922,244 @@ namespace OpenBISLabelStudio.Services
                 ? "Molecule / Substance"
                 : "Generic / Free-text";
 
-            using var titleFont = new Font("Segoe UI", 9.5f, FontStyle.Bold);
-            using var bodyFont = new Font("Segoe UI", 8.25f, FontStyle.Regular);
+            using var titleFont = new Font("Segoe UI", 16.5f, FontStyle.Bold);
+            using var bodyFont = new Font("Segoe UI", 13.5f, FontStyle.Regular);
             using var titleBrush = new SolidBrush(Color.FromArgb(40, 40, 40));
             using var bodyBrush = new SolidBrush(messageColor);
+            using var titleFormat = new StringFormat
+            {
+                Alignment = StringAlignment.Center,
+                LineAlignment = StringAlignment.Far,
+                Trimming = StringTrimming.EllipsisCharacter
+            };
+            using var bodyFormat = new StringFormat
+            {
+                Alignment = StringAlignment.Center,
+                LineAlignment = StringAlignment.Near,
+                Trimming = StringTrimming.EllipsisWord
+            };
 
-            g.DrawString($"{slotLabel} — {profileLabel}", titleFont, titleBrush, new RectangleF(10, 10, width - 20, 24));
-            g.DrawString(message, bodyFont, bodyBrush, new RectangleF(10, 38, width - 20, height - 48));
+            g.DrawString(
+                $"{slotLabel} — {profileLabel}",
+                titleFont,
+                titleBrush,
+                new RectangleF(24, 58, width - 48, 56),
+                titleFormat);
+            g.DrawString(
+                message,
+                bodyFont,
+                bodyBrush,
+                new RectangleF(24, 126, width - 48, height - 150),
+                bodyFormat);
 
             return bitmap;
+        }
+
+        /// <summary>
+        /// Reads the printable-area margins (in points, already oriented to horizontal/vertical display axes)
+        /// from an <c>.lbx</c> template archive's <c>paper</c> element.
+        /// </summary>
+        public static bool TryReadLbxPaperMarginsPt(
+            string lbxPath,
+            out double leftMarginPt,
+            out double topMarginPt,
+            out double rightMarginPt,
+            out double bottomMarginPt)
+        {
+            leftMarginPt = 0;
+            topMarginPt = 0;
+            rightMarginPt = 0;
+            bottomMarginPt = 0;
+
+            if (string.IsNullOrWhiteSpace(lbxPath) || !File.Exists(lbxPath))
+            {
+                return false;
+            }
+
+            try
+            {
+                using var archiveStream = new FileStream(lbxPath, FileMode.Open, FileAccess.Read, FileShare.ReadWrite);
+                using var archive = new ZipArchive(archiveStream, ZipArchiveMode.Read, leaveOpen: false);
+                ZipArchiveEntry? entry = archive.GetEntry("label.xml");
+                if (entry == null)
+                {
+                    return false;
+                }
+
+                using Stream stream = entry.Open();
+                XDocument doc = XDocument.Load(stream);
+                XElement? paper = doc.Descendants().FirstOrDefault(e => e.Name.LocalName == "paper");
+                if (paper == null)
+                {
+                    return false;
+                }
+
+                TryParseNonNegativeLengthToPoints(paper.Attribute("marginLeft")?.Value, out double rawLeft);
+                TryParseNonNegativeLengthToPoints(paper.Attribute("marginTop")?.Value, out double rawTop);
+                TryParseNonNegativeLengthToPoints(paper.Attribute("marginRight")?.Value, out double rawRight);
+                TryParseNonNegativeLengthToPoints(paper.Attribute("marginBottom")?.Value, out double rawBottom);
+
+                string orientation = paper.Attribute("orientation")?.Value ?? "";
+                bool isLandscape = string.Equals(orientation, "landscape", StringComparison.OrdinalIgnoreCase);
+
+                if (isLandscape)
+                {
+                    leftMarginPt = rawTop;
+                    rightMarginPt = rawBottom;
+                    topMarginPt = rawLeft;
+                    bottomMarginPt = rawRight;
+                }
+                else
+                {
+                    leftMarginPt = rawLeft;
+                    rightMarginPt = rawRight;
+                    topMarginPt = rawTop;
+                    bottomMarginPt = rawBottom;
+                }
+
+                return true;
+            }
+            catch
+            {
+                return false;
+            }
+        }
+
+        /// <summary>
+        /// Prepares an exported label preview bitmap for P-touch Editor-style display: embeds the exact
+        /// physical DPI resolution (so UI rulers report accurate millimeter length and width) and draws
+        /// a subtle dotted printable-area guide along the template margins without overwriting dark label ink.
+        /// Used strictly for on-screen previews (never for printing).
+        /// </summary>
+        public static Bitmap ApplyPtouchPreviewFrame(
+            Bitmap labelBitmap,
+            double horizontalPt,
+            double verticalPt,
+            double leftMarginPt,
+            double topMarginPt,
+            double rightMarginPt,
+            double bottomMarginPt)
+        {
+            ArgumentNullException.ThrowIfNull(labelBitmap);
+
+            int labelW = labelBitmap.Width;
+            int labelH = labelBitmap.Height;
+            double uiScale = Math.Max(labelW / 240.0, labelH / 90.0);
+            int dotThickness = Math.Max(2, (int)Math.Round(uiScale * 0.95));
+            int dotLen = Math.Max(3, (int)Math.Round(uiScale * 1.5));
+            int gapLen = Math.Max(3, (int)Math.Round(uiScale * 1.5));
+
+            var framed = new Bitmap(labelW, labelH, PixelFormat.Format32bppArgb);
+            float effectiveDpiX = horizontalPt > 0
+                ? (float)(labelW * 72.0 / horizontalPt)
+                : PreviewExportResolutionDpi;
+            float effectiveDpiY = verticalPt > 0
+                ? (float)(labelH * 72.0 / verticalPt)
+                : PreviewExportResolutionDpi;
+            framed.SetResolution(effectiveDpiX, effectiveDpiY);
+
+            using (Graphics g = Graphics.FromImage(framed))
+            {
+                g.InterpolationMode = InterpolationMode.NearestNeighbor;
+                g.PixelOffsetMode = PixelOffsetMode.Half;
+                g.Clear(Color.White);
+                g.DrawImage(
+                    labelBitmap,
+                    new Rectangle(0, 0, labelW, labelH),
+                    0,
+                    0,
+                    labelW,
+                    labelH,
+                    GraphicsUnit.Pixel);
+            }
+
+            bool hasMargins = horizontalPt > 0
+                              && verticalPt > 0
+                              && (leftMarginPt > 0 || topMarginPt > 0 || rightMarginPt > 0 || bottomMarginPt > 0);
+            if (!hasMargins)
+            {
+                return framed;
+            }
+
+            int leftX = (int)Math.Round((leftMarginPt / horizontalPt) * labelW);
+            int rightX = labelW - (int)Math.Round((rightMarginPt / horizontalPt) * labelW);
+            int topY = (int)Math.Round((topMarginPt / verticalPt) * labelH);
+            int botY = labelH - (int)Math.Round((bottomMarginPt / verticalPt) * labelH);
+            if (rightX <= leftX + 4 || botY <= topY + 4)
+            {
+                return framed;
+            }
+
+            BitmapData? data = null;
+            try
+            {
+                data = framed.LockBits(
+                    new Rectangle(0, 0, labelW, labelH),
+                    ImageLockMode.ReadWrite,
+                    PixelFormat.Format32bppArgb);
+
+                int stride = data.Stride;
+                int totalBytes = Math.Abs(stride) * labelH;
+                byte[] pixels = new byte[totalBytes];
+                Marshal.Copy(data.Scan0, pixels, 0, totalBytes);
+
+                void SetDotIfNearWhite(int x, int y)
+                {
+                    if ((uint)x >= (uint)labelW || (uint)y >= (uint)labelH)
+                    {
+                        return;
+                    }
+
+                    int offset = (y * stride) + (x * 4);
+                    if (pixels[offset] > 235 && pixels[offset + 1] > 235 && pixels[offset + 2] > 235)
+                    {
+                        pixels[offset] = PrintableMarginGuideColor.B;
+                        pixels[offset + 1] = PrintableMarginGuideColor.G;
+                        pixels[offset + 2] = PrintableMarginGuideColor.R;
+                        pixels[offset + 3] = 255;
+                    }
+                }
+
+                int patternLen = dotLen + gapLen;
+                int startX = leftX - dotThickness;
+                int endX = rightX + dotThickness;
+                for (int x = startX; x < endX; x++)
+                {
+                    if (((x - startX) % patternLen) < dotLen)
+                    {
+                        for (int dy = 0; dy < dotThickness; dy++)
+                        {
+                            SetDotIfNearWhite(x, topY - dotThickness + dy);
+                            SetDotIfNearWhite(x, botY + dy);
+                        }
+                    }
+                }
+
+                int startY = topY - dotThickness;
+                int endY = botY + dotThickness;
+                for (int y = startY; y < endY; y++)
+                {
+                    if (((y - startY) % patternLen) < dotLen)
+                    {
+                        for (int dx = 0; dx < dotThickness; dx++)
+                        {
+                            SetDotIfNearWhite(leftX - dotThickness + dx, y);
+                            SetDotIfNearWhite(rightX + dx, y);
+                        }
+                    }
+                }
+
+                Marshal.Copy(pixels, 0, data.Scan0, totalBytes);
+            }
+            finally
+            {
+                if (data != null)
+                {
+                    framed.UnlockBits(data);
+                }
+            }
+
+            return framed;
         }
 
         private static bool TryReadLbxMetadata(string lbxPath, out int widthPx, out int heightPx, out string? printerName)
@@ -1814,7 +2189,8 @@ namespace OpenBISLabelStudio.Services
 
             try
             {
-                using ZipArchive archive = ZipFile.OpenRead(lbxPath);
+                using var archiveStream = new FileStream(lbxPath, FileMode.Open, FileAccess.Read, FileShare.ReadWrite);
+                using var archive = new ZipArchive(archiveStream, ZipArchiveMode.Read, leaveOpen: false);
                 ZipArchiveEntry? entry = archive.GetEntry("label.xml");
                 if (entry == null)
                 {
@@ -1878,7 +2254,8 @@ namespace OpenBISLabelStudio.Services
 
             try
             {
-                using ZipArchive archive = ZipFile.OpenRead(lbxPath);
+                using var archiveStream = new FileStream(lbxPath, FileMode.Open, FileAccess.Read, FileShare.ReadWrite);
+                using var archive = new ZipArchive(archiveStream, ZipArchiveMode.Read, leaveOpen: false);
                 ZipArchiveEntry? entry = archive.GetEntry("label.xml");
                 if (entry == null)
                 {
@@ -1922,7 +2299,73 @@ namespace OpenBISLabelStudio.Services
             }
         }
 
+        private static byte[]? TryReadLbxElnEmbeddedImageBytes(string lbxPath)
+        {
+            if (string.IsNullOrWhiteSpace(lbxPath) || !File.Exists(lbxPath))
+            {
+                return null;
+            }
+
+            try
+            {
+                using var archiveStream = new FileStream(lbxPath, FileMode.Open, FileAccess.Read, FileShare.ReadWrite);
+                using var archive = new ZipArchive(archiveStream, ZipArchiveMode.Read, leaveOpen: false);
+                ZipArchiveEntry? labelEntry = archive.GetEntry("label.xml");
+                if (labelEntry == null)
+                {
+                    return null;
+                }
+
+                XDocument doc;
+                using (Stream labelStream = labelEntry.Open())
+                {
+                    doc = XDocument.Load(labelStream);
+                }
+
+                string? embeddedFileName = null;
+                foreach (XElement styleEl in doc.Descendants().Where(e => e.Name.LocalName == "objectStyle"))
+                {
+                    XElement? expandedEl = styleEl.Elements().FirstOrDefault(e => e.Name.LocalName == "expanded");
+                    string? objName = expandedEl?.Attribute("objectName")?.Value;
+                    if (!string.Equals(objName, "elnPreview", StringComparison.OrdinalIgnoreCase))
+                    {
+                        continue;
+                    }
+
+                    XElement? imageStyleEl = styleEl.Parent?.Elements().FirstOrDefault(e => e.Name.LocalName == "imageStyle");
+                    embeddedFileName = imageStyleEl?.Attribute("fileName")?.Value;
+                    break;
+                }
+
+                if (string.IsNullOrWhiteSpace(embeddedFileName))
+                {
+                    return null;
+                }
+
+                ZipArchiveEntry? imageEntry = archive.Entries.FirstOrDefault(
+                    e => string.Equals(e.FullName, embeddedFileName.Trim(), StringComparison.OrdinalIgnoreCase));
+                if (imageEntry == null)
+                {
+                    return null;
+                }
+
+                using Stream imgStream = imageEntry.Open();
+                using var ms = new MemoryStream();
+                imgStream.CopyTo(ms);
+                return ms.ToArray();
+            }
+            catch
+            {
+                return null;
+            }
+        }
+
         private static bool TryParseLengthToPoints(string? raw, out double points)
+        {
+            return TryParseNonNegativeLengthToPoints(raw, out points) && points > 0;
+        }
+
+        private static bool TryParseNonNegativeLengthToPoints(string? raw, out double points)
         {
             points = 0;
             if (string.IsNullOrWhiteSpace(raw))
@@ -1933,7 +2376,7 @@ namespace OpenBISLabelStudio.Services
             Match match = LengthValueRegex.Match(raw);
             if (!match.Success
                 || !double.TryParse(match.Groups[1].Value, NumberStyles.Float, CultureInfo.InvariantCulture, out double value)
-                || value <= 0)
+                || value < 0)
             {
                 return false;
             }
@@ -1945,10 +2388,16 @@ namespace OpenBISLabelStudio.Services
                 "in" => value * 72.0,
                 "mm" => value * 72.0 / 25.4,
                 "cm" => value * 72.0 / 2.54,
-                _ => 0
+                _ => -1
             };
 
-            return points > 0;
+            if (points < 0)
+            {
+                points = 0;
+                return false;
+            }
+
+            return true;
         }
 
         private static IReadOnlyList<string> GetSystemInstalledPrinters()
@@ -2052,6 +2501,32 @@ namespace OpenBISLabelStudio.Services
             return GetOrCreateTransparentPng();
         }
 
+        /// <summary>
+        /// Resolves the <c>studiedBy</c> label text for the target <paramref name="slot"/>.
+        /// Small Box labels use the person's username strictly (leaving the field blank when unavailable,
+        /// never falling back to the person's full name); Magnet labels use the person's full name.
+        /// </summary>
+        public static string ResolveStudiedByText(LabelTemplateType slot, SampleDetailsDto details)
+        {
+            ArgumentNullException.ThrowIfNull(details);
+
+            if (slot == LabelTemplateType.SmallBox12mm)
+            {
+                return string.IsNullOrWhiteSpace(details.StudiedByUsername)
+                    ? ""
+                    : details.StudiedByUsername.Trim();
+            }
+
+            if (slot == LabelTemplateType.Magnet12mm)
+            {
+                return !string.IsNullOrWhiteSpace(details.StudiedByName)
+                    ? details.StudiedByName.Trim()
+                    : (details.StudiedBy?.Trim() ?? "");
+            }
+
+            return details.StudiedBy?.Trim() ?? "";
+        }
+
         private void PopulateDocument(
             bpac.Document doc,
             LabelTemplateType slot,
@@ -2059,7 +2534,8 @@ namespace OpenBISLabelStudio.Services
             SampleDetailsDto details,
             string freeText,
             string? preparedElnImagePath = null,
-            bool suppressElnPreviewForOverlay = false)
+            bool suppressElnPreviewForOverlay = false,
+            bool preserveTemplateElnImage = false)
         {
             string transparentPngPath = EnsureTransparentPngPath();
 
@@ -2079,26 +2555,11 @@ namespace OpenBISLabelStudio.Services
 
             if (profile == LabelTemplateProfile.Molecule)
             {
-                // 3. Studied By (Small Box uses Username, Magnet uses Full Name)
+                // 3. Studied By (Small Box uses Username strictly, Magnet uses Full Name)
                 bpac.Object? studiedByObj = doc.GetObject("studiedBy");
                 if (studiedByObj != null)
                 {
-                    if (slot == LabelTemplateType.SmallBox12mm)
-                    {
-                        studiedByObj.Text = !string.IsNullOrEmpty(details.StudiedByUsername)
-                            ? details.StudiedByUsername
-                            : (details.StudiedBy ?? "");
-                    }
-                    else if (slot == LabelTemplateType.Magnet12mm)
-                    {
-                        studiedByObj.Text = !string.IsNullOrEmpty(details.StudiedByName)
-                            ? details.StudiedByName
-                            : (details.StudiedBy ?? "");
-                    }
-                    else
-                    {
-                        studiedByObj.Text = details.StudiedBy ?? "";
-                    }
+                    studiedByObj.Text = ResolveStudiedByText(slot, details);
                 }
 
                 // 4. Evaporation Temperature (populated for molecule templates that include it)
@@ -2166,7 +2627,7 @@ namespace OpenBISLabelStudio.Services
                             {
                                 elnObj.SetData(0, effectiveElnPath, 4);
                             }
-                            else if (!string.IsNullOrEmpty(transparentPngPath) && File.Exists(transparentPngPath))
+                            else if (!preserveTemplateElnImage && !string.IsNullOrEmpty(transparentPngPath) && File.Exists(transparentPngPath))
                             {
                                 elnObj.SetData(0, transparentPngPath, 4);
                             }

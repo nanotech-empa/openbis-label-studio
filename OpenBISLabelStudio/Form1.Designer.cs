@@ -52,7 +52,7 @@ namespace OpenBISLabelStudio
             smallBoxEvapTempBox = new TextBox();
             smallBoxEvapTempLabel = new Label();
             smallBoxLabelCheckBox = new CheckBox();
-            smallBoxLabelPreview = new PictureBox();
+            smallBoxLabelPreview = new PtouchPreviewBox();
             magnetLabelGroupBox = new GroupBox();
             magnetPrinterComboBox = new ComboBox();
             magnetPrinterLabel = new Label();
@@ -61,14 +61,14 @@ namespace OpenBISLabelStudio
             magnetFreeTextBox = new TextBox();
             magnetFreeTextLabel = new Label();
             magnetLabelCheckBox = new CheckBox();
-            magnetLabelPreview = new PictureBox();
+            magnetLabelPreview = new PtouchPreviewBox();
             flaskLabelGroupBox = new GroupBox();
             flaskPrinterComboBox = new ComboBox();
             flaskPrinterLabel = new Label();
             flaskFreeTextBox = new TextBox();
             flaskFreeTextLabel = new Label();
             flaskLabelCheckBox = new CheckBox();
-            flaskLabelPreview = new PictureBox();
+            flaskLabelPreview = new PtouchPreviewBox();
             smallBoxLabelGroupBox.SuspendLayout();
             ((System.ComponentModel.ISupportInitialize)smallBoxLabelPreview).BeginInit();
             magnetLabelGroupBox.SuspendLayout();
@@ -274,7 +274,7 @@ namespace OpenBISLabelStudio
             // smallBoxLabelPreview
             // 
             smallBoxLabelPreview.Anchor = AnchorStyles.Top | AnchorStyles.Bottom | AnchorStyles.Left | AnchorStyles.Right;
-            smallBoxLabelPreview.BackColor = Color.White;
+            smallBoxLabelPreview.BackColor = Color.FromArgb(237, 237, 238);
             smallBoxLabelPreview.BorderStyle = BorderStyle.FixedSingle;
             smallBoxLabelPreview.Location = new Point(15, 40);
             smallBoxLabelPreview.Name = "smallBoxLabelPreview";
@@ -375,7 +375,7 @@ namespace OpenBISLabelStudio
             // magnetLabelPreview
             // 
             magnetLabelPreview.Anchor = AnchorStyles.Top | AnchorStyles.Bottom | AnchorStyles.Left | AnchorStyles.Right;
-            magnetLabelPreview.BackColor = Color.White;
+            magnetLabelPreview.BackColor = Color.FromArgb(237, 237, 238);
             magnetLabelPreview.BorderStyle = BorderStyle.FixedSingle;
             magnetLabelPreview.Location = new Point(15, 40);
             magnetLabelPreview.Name = "magnetLabelPreview";
@@ -453,7 +453,7 @@ namespace OpenBISLabelStudio
             // flaskLabelPreview
             // 
             flaskLabelPreview.Anchor = AnchorStyles.Top | AnchorStyles.Bottom | AnchorStyles.Left | AnchorStyles.Right;
-            flaskLabelPreview.BackColor = Color.White;
+            flaskLabelPreview.BackColor = Color.FromArgb(237, 237, 238);
             flaskLabelPreview.BorderStyle = BorderStyle.FixedSingle;
             flaskLabelPreview.Location = new Point(15, 40);
             flaskLabelPreview.Name = "flaskLabelPreview";
@@ -485,6 +485,7 @@ namespace OpenBISLabelStudio
             Font = new Font("Segoe UI", 11F, FontStyle.Regular, GraphicsUnit.Point);
             MaximizeBox = false;
             Name = "Form1";
+            StartPosition = FormStartPosition.CenterScreen;
             Text = "openBIS Label Studio";
             Load += Form1_Load;
             smallBoxLabelGroupBox.ResumeLayout(false);
@@ -515,14 +516,14 @@ namespace OpenBISLabelStudio
         private Button btnPrintLabel;
         private Button btnSettings;
         private GroupBox smallBoxLabelGroupBox;
-        private PictureBox smallBoxLabelPreview;
+        private PtouchPreviewBox smallBoxLabelPreview;
         private CheckBox smallBoxLabelCheckBox;
         private Label smallBoxPrinterLabel;
         private ComboBox smallBoxPrinterComboBox;
         private Label smallBoxEvapTempLabel;
         private TextBox smallBoxEvapTempBox;
         private GroupBox magnetLabelGroupBox;
-        private PictureBox magnetLabelPreview;
+        private PtouchPreviewBox magnetLabelPreview;
         private CheckBox magnetLabelCheckBox;
         private Label magnetEvapTempLabel;
         private TextBox magnetEvapTempBox;
@@ -531,7 +532,7 @@ namespace OpenBISLabelStudio
         private Label magnetPrinterLabel;
         private ComboBox magnetPrinterComboBox;
         private GroupBox flaskLabelGroupBox;
-        private PictureBox flaskLabelPreview;
+        private PtouchPreviewBox flaskLabelPreview;
         private CheckBox flaskLabelCheckBox;
         private Label flaskFreeTextLabel;
         private TextBox flaskFreeTextBox;

@@ -84,11 +84,11 @@ namespace OpenBISLabelStudio
             btnPreviewGeneric = new Button();
             lblPreviewActiveHint = new Label();
             lblPreviewSmallBoxTitle = new Label();
-            picPreviewSmallBox = new PictureBox();
+            picPreviewSmallBox = new PtouchPreviewBox();
             lblPreviewMagnetTitle = new Label();
-            picPreviewMagnet = new PictureBox();
+            picPreviewMagnet = new PtouchPreviewBox();
             lblPreviewFlaskTitle = new Label();
-            picPreviewFlask = new PictureBox();
+            picPreviewFlask = new PtouchPreviewBox();
             pnlPrinters = new Panel();
             lblPrintersSectionTitle = new Label();
             lblPrintersHint = new Label();
@@ -627,7 +627,7 @@ namespace OpenBISLabelStudio
             // 
             // picPreviewSmallBox
             // 
-            picPreviewSmallBox.BackColor = Color.White;
+            picPreviewSmallBox.BackColor = Color.FromArgb(237, 237, 238);
             picPreviewSmallBox.BorderStyle = BorderStyle.FixedSingle;
             picPreviewSmallBox.Location = new Point(16, 84);
             picPreviewSmallBox.Name = "picPreviewSmallBox";
@@ -649,7 +649,7 @@ namespace OpenBISLabelStudio
             // 
             // picPreviewMagnet
             // 
-            picPreviewMagnet.BackColor = Color.White;
+            picPreviewMagnet.BackColor = Color.FromArgb(237, 237, 238);
             picPreviewMagnet.BorderStyle = BorderStyle.FixedSingle;
             picPreviewMagnet.Location = new Point(309, 84);
             picPreviewMagnet.Name = "picPreviewMagnet";
@@ -671,7 +671,7 @@ namespace OpenBISLabelStudio
             // 
             // picPreviewFlask
             // 
-            picPreviewFlask.BackColor = Color.White;
+            picPreviewFlask.BackColor = Color.FromArgb(237, 237, 238);
             picPreviewFlask.BorderStyle = BorderStyle.FixedSingle;
             picPreviewFlask.Location = new Point(602, 84);
             picPreviewFlask.Name = "picPreviewFlask";
@@ -879,11 +879,11 @@ namespace OpenBISLabelStudio
         private Button btnPreviewGeneric = null!;
         private Label lblPreviewActiveHint = null!;
         private Label lblPreviewSmallBoxTitle = null!;
-        private PictureBox picPreviewSmallBox = null!;
+        private PtouchPreviewBox picPreviewSmallBox = null!;
         private Label lblPreviewMagnetTitle = null!;
-        private PictureBox picPreviewMagnet = null!;
+        private PtouchPreviewBox picPreviewMagnet = null!;
         private Label lblPreviewFlaskTitle = null!;
-        private PictureBox picPreviewFlask = null!;
+        private PtouchPreviewBox picPreviewFlask = null!;
         private Panel pnlPrinters = null!;
         private Label lblPrintersSectionTitle = null!;
         private Label lblPrintersHint = null!;

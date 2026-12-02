@@ -137,7 +137,7 @@ namespace OpenBISLabelStudio
                 {
                     IsSelected = row.IsSelected,
                     Code = cleanCode,
-                    DisplayName = string.IsNullOrWhiteSpace(row.DisplayName) ? cleanCode : row.DisplayName.Trim(),
+                    DisplayName = NormalizeTypeDisplayName(row.DisplayName, cleanCode),
                     TemplateProfile = Enum.IsDefined(typeof(LabelTemplateProfile), row.TemplateProfile)
                         ? row.TemplateProfile
                         : GetDefaultProfileForCode(cleanCode)
@@ -227,6 +227,10 @@ namespace OpenBISLabelStudio
             _basePreviewBoxBottomMargin = Math.Max(8, grpExamplePreviews.ClientSize.Height - picPreviewSmallBox.Bottom);
             _hasLayoutBaseline = true;
             ApplyWindowSizeConstraints();
+            Size = ResponsiveLayoutHelper.ComputeDefaultWindowOuterSize(
+                MinimumSize,
+                MaximumSize,
+                Screen.FromControl(this).WorkingArea);
         }
 
         private void ApplyWindowSizeConstraints()
@@ -400,7 +404,7 @@ namespace OpenBISLabelStudio
                     {
                         IsSelected = savedType.IsSelected,
                         Code = cleanCode,
-                        DisplayName = string.IsNullOrWhiteSpace(savedType.DisplayName) ? cleanCode : savedType.DisplayName.Trim(),
+                        DisplayName = NormalizeTypeDisplayName(savedType.DisplayName, cleanCode),
                         TemplateProfile = Enum.IsDefined(typeof(LabelTemplateProfile), savedType.TemplateProfile)
                             ? savedType.TemplateProfile
                             : GetDefaultProfileForCode(cleanCode)
@@ -656,8 +660,54 @@ namespace OpenBISLabelStudio
             return string.IsNullOrWhiteSpace(selected) ? fallbackDefault : selected;
         }
 
+        private void SortMasterTypeRows()
+        {
+            _masterTypeRows.Sort((left, right) =>
+            {
+                int selectedCompare = right.IsSelected.CompareTo(left.IsSelected);
+                if (selectedCompare != 0)
+                {
+                    return selectedCompare;
+                }
+
+                int displayCompare = StringComparer.CurrentCultureIgnoreCase.Compare(left.DisplayName, right.DisplayName);
+                if (displayCompare != 0)
+                {
+                    return displayCompare;
+                }
+
+                return StringComparer.CurrentCultureIgnoreCase.Compare(left.Code, right.Code);
+            });
+        }
+
+        private static string NormalizeTypeDisplayName(string? rawDisplayName, string code)
+        {
+            string trimmed = (rawDisplayName ?? "").Trim();
+            bool isMissing = string.IsNullOrWhiteSpace(trimmed)
+                             || trimmed.Equals("nan", StringComparison.OrdinalIgnoreCase)
+                             || trimmed.Equals("none", StringComparison.OrdinalIgnoreCase)
+                             || trimmed.Equals("<na>", StringComparison.OrdinalIgnoreCase)
+                             || trimmed.Equals("nat", StringComparison.OrdinalIgnoreCase)
+                             || trimmed.Equals("null", StringComparison.OrdinalIgnoreCase);
+
+            if (!isMissing)
+            {
+                return trimmed;
+            }
+
+            string[] parts = code.Replace('_', ' ').Split(' ', StringSplitOptions.RemoveEmptyEntries);
+            for (int i = 0; i < parts.Length; i++)
+            {
+                string part = parts[i].ToLowerInvariant();
+                parts[i] = char.ToUpperInvariant(part[0]) + part.Substring(1);
+            }
+
+            return parts.Length > 0 ? string.Join(" ", parts) : code;
+        }
+
         private void RefreshObjectTypeGrid(string? preferredRowCode = null, int preferredFirstDisplayedRow = -1)
         {
+            SortMasterTypeRows();
             _isPopulatingGrid = true;
             try
             {

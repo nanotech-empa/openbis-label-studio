@@ -75,7 +75,12 @@ namespace OpenBISLabelStudio.Tests
                 (nameof(SetupSettingsFormResizesExamplePreviewColumnsProportionally), SetupSettingsFormResizesExamplePreviewColumnsProportionally),
                 (nameof(ResponsiveLayoutHelperComputesExactColumnsAndSplits), ResponsiveLayoutHelperComputesExactColumnsAndSplits),
                 (nameof(ElnImageProcessorTrimsWhitespacePreservesColoredInkAndHandlesOversizedImages), ElnImageProcessorTrimsWhitespacePreservesColoredInkAndHandlesOversizedImages),
-                (nameof(TryReadLbxMetadataReadsElnPreviewBoxAndHighDpiPreviewSetting), TryReadLbxMetadataReadsElnPreviewBoxAndHighDpiPreviewSetting)
+                (nameof(TryReadLbxMetadataReadsElnPreviewBoxAndHighDpiPreviewSetting), TryReadLbxMetadataReadsElnPreviewBoxAndHighDpiPreviewSetting),
+                (nameof(ObjectTypeListSortsSelectedFirstAlphabeticallyAndSanitizesNan), ObjectTypeListSortsSelectedFirstAlphabeticallyAndSanitizesNan),
+                (nameof(SmallBoxStudiedByLeavesBlankWhenUsernameMissing), SmallBoxStudiedByLeavesBlankWhenUsernameMissing),
+                (nameof(SlotStatusBitmapsFillBoxSeamlesslyWithoutInnerBorder), SlotStatusBitmapsFillBoxSeamlesslyWithoutInnerBorder),
+                (nameof(PtouchPreviewFrameDrawsWorkspaceMatSolidTapeBorderAndDottedMargins), PtouchPreviewFrameDrawsWorkspaceMatSolidTapeBorderAndDottedMargins),
+                (nameof(PtouchPreviewBoxRendersMillimeterRulersAndHidesThemOnStatusCards), PtouchPreviewBoxRendersMillimeterRulersAndHidesThemOnStatusCards)
             };
 
             int failures = 0;
@@ -604,20 +609,25 @@ namespace OpenBISLabelStudio.Tests
         private static void BuildExampleSampleDetailsMatchesProfile()
         {
             ModelTypes.SampleDetailsDto molecule = LabelPreviewRenderer.BuildExampleSampleDetails(LabelTemplateProfile.Molecule);
-            AssertEqual("CuPc-F16", molecule.Name, "Molecule example Name mismatch");
-            AssertEqual("20261113-EX01", molecule.PermId, "Molecule example PermId mismatch");
-            AssertEqual("520 K", molecule.EvaporationTemperature, "Molecule example EvaporationTemperature mismatch");
-            AssertEqual("Jane Doe", molecule.StudiedByName, "Molecule example StudiedByName mismatch");
-            AssertEqual("jdoe", molecule.StudiedByUsername, "Molecule example StudiedByUsername mismatch");
-            AssertEqual("Cabinet A-3", molecule.StorageLocation, "Molecule example StorageLocation mismatch");
-            AssertEqual("Sigma-Aldrich", molecule.SupplierOwnName, "Molecule example SupplierOwnName mismatch");
+            AssertEqual("Name", molecule.Name, "Molecule example Name mismatch");
+            AssertEqual("250°C", molecule.EvaporationTemperature, "Molecule example EvaporationTemperature must be in Celsius");
+            AssertEqual("Full name", molecule.StudiedByName, "Molecule example StudiedByName mismatch");
+            AssertEqual("Full name", molecule.StudiedBy, "Molecule example StudiedBy mismatch");
+            AssertEqual("username", molecule.StudiedByUsername, "Molecule example StudiedByUsername mismatch");
+            AssertEqual("St. Loc", molecule.StorageLocation, "Molecule example StorageLocation mismatch");
+            AssertEqual("Sup Own Name", molecule.SupplierOwnName, "Molecule example SupplierOwnName mismatch");
             AssertTrue(molecule.IconFlags.Poisonous, "Molecule example Poisonous flag must be true");
+            AssertTrue(molecule.IconFlags.Flammable, "Molecule example Flammable flag must be true");
+            AssertTrue(molecule.IconFlags.Dark, "Molecule example Dark flag must be true");
             AssertTrue(molecule.IconFlags.Dry, "Molecule example Dry flag must be true");
-            AssertFalse(molecule.IconFlags.Flammable, "Molecule example Flammable flag must be false");
+            AssertTrue(molecule.IconFlags.Freezer, "Molecule example Freezer flag must be true");
+            AssertTrue(molecule.IconFlags.Fridge, "Molecule example Fridge flag must be true");
+            AssertTrue(molecule.IconFlags.NoOxygen, "Molecule example NoOxygen flag must be true");
+            AssertTrue(molecule.IconFlags.TightlyClosed, "Molecule example TightlyClosed flag must be true");
 
             ModelTypes.SampleDetailsDto generic = LabelPreviewRenderer.BuildExampleSampleDetails(LabelTemplateProfile.Generic);
-            AssertEqual("Sample-001", generic.Name, "Generic example Name mismatch");
-            AssertEqual("20261113-EX02", generic.PermId, "Generic example PermId mismatch");
+            AssertEqual("Name", generic.Name, "Generic example Name mismatch");
+            AssertTrue(!string.IsNullOrWhiteSpace(generic.PermId), "Generic example PermId must be populated");
         }
 
         private static void RenderTemplatePreviewReturnsFallbackBitmapWhenTemplateMissing()
@@ -1006,9 +1016,13 @@ namespace OpenBISLabelStudio.Tests
                 var grid = FindControl<DataGridView>(form, "dgvObjectTypes");
                 var txtFilter = FindControl<TextBox>(form, "txtTypeFilter");
                 AssertEqual(3, grid.Rows.Count, "Grid should display all 3 server types");
-                AssertFalse(Convert.ToBoolean(grid.Rows[0].Cells[0].Value), "Unconfigured SUBSTANCE should not be pre-checked when saved config exists");
-                AssertTrue(Convert.ToBoolean(grid.Rows[1].Cells[0].Value), "Saved CRYSTAL type must stay checked");
-                AssertFalse(Convert.ToBoolean(grid.Rows[2].Cells[0].Value), "Unconfigured CUSTOM_PLATE should not be checked");
+                // Selected types appear first alphabetically, followed by unselected types alphabetically.
+                AssertTrue(Convert.ToBoolean(grid.Rows[0].Cells[0].Value), "Saved CRYSTAL type must appear first and stay checked");
+                AssertTrue((grid.Rows[0].Cells[1].Value?.ToString() ?? "").Contains("CRYSTAL", StringComparison.OrdinalIgnoreCase), "Row 0 should be CRYSTAL");
+                AssertFalse(Convert.ToBoolean(grid.Rows[1].Cells[0].Value), "Unconfigured CUSTOM_PLATE should not be checked");
+                AssertTrue((grid.Rows[1].Cells[1].Value?.ToString() ?? "").Contains("CUSTOM_PLATE", StringComparison.OrdinalIgnoreCase), "Row 1 should be CUSTOM_PLATE");
+                AssertFalse(Convert.ToBoolean(grid.Rows[2].Cells[0].Value), "Unconfigured SUBSTANCE should not be pre-checked when saved config exists");
+                AssertTrue((grid.Rows[2].Cells[1].Value?.ToString() ?? "").Contains("SUBSTANCE", StringComparison.OrdinalIgnoreCase), "Row 2 should be SUBSTANCE");
 
                 // Filtering must preserve checked/style state across hidden rows.
                 txtFilter.Text = "CUSTOM_PLATE";
@@ -1016,7 +1030,7 @@ namespace OpenBISLabelStudio.Tests
                 AssertTrue(form.TrySaveSettingsOffline(out string filteredErr), $"Expected offline save while filtered to succeed: {filteredErr}");
                 txtFilter.Text = "";
                 AssertEqual(3, grid.Rows.Count, "Clearing filter should restore all 3 rows");
-                AssertTrue(Convert.ToBoolean(grid.Rows[1].Cells[0].Value), "CRYSTAL must stay checked after filter round-trip");
+                AssertTrue(Convert.ToBoolean(grid.Rows[0].Cells[0].Value), "CRYSTAL must stay checked at the top after filter round-trip");
 
                 List<ConfiguredOpenBisType> persisted = configService.LoadConfiguredTypes();
                 AssertEqual(1, persisted.Count, "Only saved/checked CRYSTAL should be persisted");
@@ -1220,6 +1234,7 @@ namespace OpenBISLabelStudio.Tests
 
                     // Verify ApplyTypeRows preserves current row selection instead of jumping back to row 0.
                     var typesGrid = FindControl<DataGridView>(saveForm, "dgvObjectTypes");
+                    // Sorted alphabetically among selected types: Row 0 = Crystal, Row 1 = Substance.
                     typesGrid.CurrentCell = typesGrid.Rows[1].Cells[1];
                     saveForm.ApplyTypeRows(new[]
                     {
@@ -1228,7 +1243,7 @@ namespace OpenBISLabelStudio.Tests
                         new ObjectTypeRowDto { IsSelected = false, Code = "SAMPLE", DisplayName = "Sample", TemplateProfile = LabelTemplateProfile.Generic }
                     });
                     string? activeText = typesGrid.CurrentRow?.Cells[1].Value?.ToString();
-                    AssertTrue(activeText != null && activeText.Contains("CRYSTAL", StringComparison.OrdinalIgnoreCase),
+                    AssertTrue(activeText != null && activeText.Contains("SUBSTANCE", StringComparison.OrdinalIgnoreCase),
                         $"ApplyTypeRows must preserve selected row across background sync, actual: {activeText}");
 
                     FindControl<TextBox>(saveForm, "txtInstanceUrl").Text = "https://updated.example.org";
@@ -1245,7 +1260,7 @@ namespace OpenBISLabelStudio.Tests
 
                     grid.Rows[0].Cells[0].Value = true;
                     grid.Rows[1].Cells[0].Value = true;
-                    grid.Rows[1].Cells[2].Value = "Molecule / Substance";
+                    grid.Rows[0].Cells[2].Value = "Molecule / Substance";
 
                     FindControl<ComboBox>(saveForm, "cmbSmallBoxPrinter").SelectedItem = "Brother PT-P700 (X)";
                     FindControl<ComboBox>(saveForm, "cmbMagnetPrinter").SelectedItem = "Brother PT-P700 (Y)";
@@ -1264,7 +1279,9 @@ namespace OpenBISLabelStudio.Tests
 
                 List<ConfiguredOpenBisType> savedTypes = verifyService.LoadConfiguredTypes();
                 AssertEqual(2, savedTypes.Count, "Expected 2 saved types");
-                AssertEqual(LabelTemplateProfile.Molecule, savedTypes[1].TemplateProfile, "Updated CRYSTAL template profile mismatch");
+                ConfiguredOpenBisType? savedCrystal = savedTypes.Find(t => t.Code == "CRYSTAL");
+                AssertNotNull(savedCrystal, "Expected saved CRYSTAL entry");
+                AssertEqual(LabelTemplateProfile.Molecule, savedCrystal!.TemplateProfile, "Updated CRYSTAL template profile mismatch");
 
                 PrinterConfig? savedPrinters = verifyService.LoadPrinterConfig();
                 AssertNotNull(savedPrinters, "Saved PrinterConfig missing");
@@ -2262,11 +2279,14 @@ namespace OpenBISLabelStudio.Tests
                     snapshot.ConfiguredTypes).GetAwaiter().GetResult();
                 AssertTrue(mergedSync.Success, $"FetchAndMergeServerTypesAsync should succeed, error: {mergedSync.StatusMessage}");
                 AssertEqual(3, mergedSync.MergedRows.Count, "Expected 3 merged server types");
-                AssertFalse(mergedSync.MergedRows[0].IsSelected, "Unconfigured SUBSTANCE should stay unchecked");
-                AssertEqual(LabelTemplateProfile.Molecule, mergedSync.MergedRows[0].TemplateProfile, "SUBSTANCE should default to Molecule");
-                AssertTrue(mergedSync.MergedRows[1].IsSelected, "Existing CRYSTAL should preserve checked state");
-                AssertEqual(LabelTemplateProfile.Molecule, mergedSync.MergedRows[1].TemplateProfile, "CRYSTAL should preserve Molecule profile");
-                AssertEqual("Lab Crystal", mergedSync.MergedRows[1].DisplayName, "CRYSTAL DisplayName should update from server description");
+                AssertEqual("CRYSTAL", mergedSync.MergedRows[0].Code, "Selected CRYSTAL should sort first at top of merged rows");
+                AssertTrue(mergedSync.MergedRows[0].IsSelected, "Existing CRYSTAL should preserve checked state");
+                AssertEqual(LabelTemplateProfile.Molecule, mergedSync.MergedRows[0].TemplateProfile, "CRYSTAL should preserve Molecule profile");
+                AssertEqual("Lab Crystal", mergedSync.MergedRows[0].DisplayName, "CRYSTAL DisplayName should update from server description");
+                AssertEqual("SUBSTANCE", mergedSync.MergedRows[1].Code, "Unselected SUBSTANCE should sort alphabetically before WAFER");
+                AssertFalse(mergedSync.MergedRows[1].IsSelected, "Unconfigured SUBSTANCE should stay unchecked");
+                AssertEqual(LabelTemplateProfile.Molecule, mergedSync.MergedRows[1].TemplateProfile, "SUBSTANCE should default to Molecule");
+                AssertEqual("WAFER", mergedSync.MergedRows[2].Code, "Unselected WAFER should sort last");
                 AssertFalse(mergedSync.MergedRows[2].IsSelected, "New WAFER should start unchecked");
 
                 // Verify GetSettingsSnapshotAsync sorts ConfiguredTypes by DisplayName then Code (CurrentCultureIgnoreCase)
@@ -2947,15 +2967,18 @@ namespace OpenBISLabelStudio.Tests
                 "Timed out waiting for background type fetch to apply merged rows");
 
             AssertEqual(3, grid.Rows.Count, "Expected 3 rows after merging newly synced WAFER type");
-            AssertFalse(Convert.ToBoolean(grid.Rows[0].Cells[0].Value), "In-flight uncheck of SUBSTANCE must be preserved");
-            AssertEqual("Generic / Free-text", grid.Rows[0].Cells[2].Value?.ToString(), "In-flight profile change on SUBSTANCE must be preserved");
+            // Selected Lab Crystal (CRYSTAL) must move to top; unselected Substance & Wafer sorted alphabetically below.
+            AssertTrue(Convert.ToBoolean(grid.Rows[0].Cells[0].Value), "In-flight check of CRYSTAL must be preserved at top");
+            AssertEqual("Molecule / Substance", grid.Rows[0].Cells[2].Value?.ToString(), "In-flight profile change on CRYSTAL must be preserved");
+            AssertTrue((grid.Rows[0].Cells[1].Value?.ToString() ?? "").Contains("Lab Crystal", StringComparison.Ordinal),
+                $"Server DisplayName update must still apply to CRYSTAL, actual: {grid.Rows[0].Cells[1].Value}");
 
-            AssertTrue(Convert.ToBoolean(grid.Rows[1].Cells[0].Value), "In-flight check of CRYSTAL must be preserved");
-            AssertEqual("Molecule / Substance", grid.Rows[1].Cells[2].Value?.ToString(), "In-flight profile change on CRYSTAL must be preserved");
-            AssertTrue((grid.Rows[1].Cells[1].Value?.ToString() ?? "").Contains("Lab Crystal", StringComparison.Ordinal),
-                $"Server DisplayName update must still apply to CRYSTAL, actual: {grid.Rows[1].Cells[1].Value}");
+            AssertFalse(Convert.ToBoolean(grid.Rows[1].Cells[0].Value), "In-flight uncheck of SUBSTANCE must be preserved");
+            AssertTrue((grid.Rows[1].Cells[1].Value?.ToString() ?? "").Contains("SUBSTANCE", StringComparison.OrdinalIgnoreCase), "Row 1 should be SUBSTANCE");
+            AssertEqual("Generic / Free-text", grid.Rows[1].Cells[2].Value?.ToString(), "In-flight profile change on SUBSTANCE must be preserved");
 
             AssertFalse(Convert.ToBoolean(grid.Rows[2].Cells[0].Value), "Newly discovered WAFER must start unchecked");
+            AssertTrue((grid.Rows[2].Cells[1].Value?.ToString() ?? "").Contains("WAFER", StringComparison.OrdinalIgnoreCase), "Row 2 should be WAFER");
             AssertEqual("Generic / Free-text", grid.Rows[2].Cells[2].Value?.ToString(), "Newly discovered WAFER should keep Generic profile");
 
             AssertTrue(settingsForm.TrySaveSettingsOffline(out string saveError), $"Expected TrySaveSettingsOffline to succeed: {saveError}");
@@ -4922,43 +4945,58 @@ namespace OpenBISLabelStudio.Tests
 
             int maxHalfScreenWidth = (int)Math.Ceiling(960.0 * Math.Max(96, form.DeviceDpi) / 96.0);
             AssertFalse(form.MaximizeBox, "Form1 should disable MaximizeBox so window stays within comfortable bounds");
-            AssertEqual(Color.White.ToArgb(), picBox.BackColor.ToArgb(), "smallBoxLabelPreview BackColor must be White");
-            AssertEqual(Color.White.ToArgb(), picMag.BackColor.ToArgb(), "magnetLabelPreview BackColor must be White");
-            AssertEqual(Color.White.ToArgb(), picFlask.BackColor.ToArgb(), "flaskLabelPreview BackColor must be White");
+            AssertEqual(LabelPreviewRenderer.PreviewCanvasBackColor.ToArgb(), picBox.BackColor.ToArgb(), "smallBoxLabelPreview BackColor must match P-touch workspace mat");
+            AssertEqual(LabelPreviewRenderer.PreviewCanvasBackColor.ToArgb(), picMag.BackColor.ToArgb(), "magnetLabelPreview BackColor must match P-touch workspace mat");
+            AssertEqual(LabelPreviewRenderer.PreviewCanvasBackColor.ToArgb(), picFlask.BackColor.ToArgb(), "flaskLabelPreview BackColor must match P-touch workspace mat");
             AssertTrue(form.MinimumSize.Width > 0 && form.MinimumSize.Height > 0, "Form1 must enforce a non-zero MinimumSize");
             AssertTrue(form.MinimumSize.Width <= maxHalfScreenWidth, $"Form1 MinimumSize width ({form.MinimumSize.Width}) should allow half-screen snap (<= {maxHalfScreenWidth})");
-            AssertTrue(form.MaximumSize.Width > form.Width && form.MaximumSize.Height > form.Height,
-                $"Form1 must enforce a balanced MaximumSize ({form.MaximumSize}) larger than default ({form.Size})");
+            AssertTrue(form.MaximumSize.Width > form.MinimumSize.Width && form.MaximumSize.Height > form.MinimumSize.Height,
+                $"Form1 must enforce a balanced MaximumSize ({form.MaximumSize}) larger than MinimumSize ({form.MinimumSize})");
+
+            Size expectedDefaultSize = ResponsiveLayoutHelper.ComputeDefaultWindowOuterSize(
+                form.MinimumSize,
+                form.MaximumSize,
+                Screen.FromPoint(Point.Empty).WorkingArea);
+            AssertEqual(expectedDefaultSize, form.Size, "Form1 must open at its maximum allowed size (clamped to screen working area)");
 
             AssertMainFormLayoutValid(
                 form, lblType, cmbTypes, cmbObjects, lblSortBy, cmbSortBy, btnSortDir, lblStatus, prgLoading,
                 grpBox, grpMagnet, grpFlask, chkBox, picBox, lblBoxTemp, txtBoxTemp, cmbBoxPrinter,
                 chkMag, picMag, txtMagTemp, txtMagFt, cmbMagPrinter, chkFlask, picFlask, txtFlaskFt, cmbFlaskPrinter,
-                btnLoad, btnPrint, btnSettings, "Default");
+                btnLoad, btnPrint, btnSettings, "DefaultMax");
 
-            Size initialSize = form.ClientSize;
-            int initialTypesW = cmbTypes.Width;
-            int initialObjectsW = cmbObjects.Width;
-            int initialStatusW = lblStatus.Width;
-            int initialCardW = grpBox.Width;
-            int initialCardH = grpBox.Height;
-            int initialPicW = picBox.Width;
-            int initialPicH = picBox.Height;
-            int initialBtnTop = btnLoad.Top;
+            // Shrink to MinimumSize to capture compact baseline and verify shrinking stays aligned
+            form.Size = form.MinimumSize;
+            Application.DoEvents();
+            AssertEqual(form.MinimumSize, form.Size, "Shrinking to MinimumSize must reach minimum bounds cleanly");
+            AssertMainFormLayoutValid(
+                form, lblType, cmbTypes, cmbObjects, lblSortBy, cmbSortBy, btnSortDir, lblStatus, prgLoading,
+                grpBox, grpMagnet, grpFlask, chkBox, picBox, lblBoxTemp, txtBoxTemp, cmbBoxPrinter,
+                chkMag, picMag, txtMagTemp, txtMagFt, cmbMagPrinter, chkFlask, picFlask, txtFlaskFt, cmbFlaskPrinter,
+                btnLoad, btnPrint, btnSettings, "Minimum");
+
+            int minTypesW = cmbTypes.Width;
+            int minObjectsW = cmbObjects.Width;
+            int minStatusW = lblStatus.Width;
+            int minCardW = grpBox.Width;
+            int minCardH = grpBox.Height;
+            int minPicW = picBox.Width;
+            int minPicH = picBox.Height;
+            int minBtnTop = btnLoad.Top;
 
             // Expand up to comfortable middle-ground cap (~1440 x 780 scaled)
             form.Size = form.MaximumSize;
             Application.DoEvents();
             AssertEqual(form.MaximumSize, form.Size, "Expanding to MaximumSize must reach capped dimensions cleanly");
 
-            AssertTrue(cmbTypes.Width > initialTypesW + 300, "openbisTypeComboBox must expand horizontally");
-            AssertTrue(cmbObjects.Width > initialObjectsW + 300, "openbisObjectsComboBox must expand horizontally");
-            AssertTrue(lblStatus.Width > initialStatusW + 300, "lblStatusNotice must expand horizontally");
-            AssertTrue(grpBox.Width > initialCardW + 100, "Label cards must expand horizontally");
-            AssertTrue(grpBox.Height > initialCardH + 200, "Label cards must expand vertically");
-            AssertTrue(picBox.Width > initialPicW + 100, "Preview PictureBox must expand horizontally");
-            AssertTrue(picBox.Height > initialPicH + 200, "Preview PictureBox must expand vertically");
-            AssertTrue(btnLoad.Top > initialBtnTop + 200, "Footer buttons must track window bottom");
+            AssertTrue(cmbTypes.Width > minTypesW + 300, "openbisTypeComboBox must expand horizontally");
+            AssertTrue(cmbObjects.Width > minObjectsW + 300, "openbisObjectsComboBox must expand horizontally");
+            AssertTrue(lblStatus.Width > minStatusW + 300, "lblStatusNotice must expand horizontally");
+            AssertTrue(grpBox.Width > minCardW + 100, "Label cards must expand horizontally");
+            AssertTrue(grpBox.Height > minCardH + 200, "Label cards must expand vertically");
+            AssertTrue(picBox.Width > minPicW + 100, "Preview PictureBox must expand horizontally");
+            AssertTrue(picBox.Height > minPicH + 200, "Preview PictureBox must expand vertically");
+            AssertTrue(btnLoad.Top > minBtnTop + 200, "Footer buttons must track window bottom");
 
             // Attempting to drag past MaximumSize clamps cleanly without stretching awkwardly
             form.Size = new Size(3000, 2000);
@@ -5043,29 +5081,40 @@ namespace OpenBISLabelStudio.Tests
             var lblConnStatus = FindControl<Label>(form, "lblConnectionStatus");
 
             AssertFalse(form.MaximizeBox, "SetupSettingsForm should disable MaximizeBox so window stays within comfortable bounds");
+            AssertEqual(LabelPreviewRenderer.PreviewCanvasBackColor.ToArgb(), picSmall.BackColor.ToArgb(), "picPreviewSmallBox BackColor must match P-touch workspace mat");
+            AssertEqual(LabelPreviewRenderer.PreviewCanvasBackColor.ToArgb(), picMag.BackColor.ToArgb(), "picPreviewMagnet BackColor must match P-touch workspace mat");
+            AssertEqual(LabelPreviewRenderer.PreviewCanvasBackColor.ToArgb(), picFlask.BackColor.ToArgb(), "picPreviewFlask BackColor must match P-touch workspace mat");
             AssertTrue(form.MinimumSize.Width > 0 && form.MinimumSize.Height > 0, "SetupSettingsForm must enforce MinimumSize");
-            AssertTrue(form.MaximumSize.Width > form.Width && form.MaximumSize.Height > form.Height,
-                $"SetupSettingsForm must enforce balanced MaximumSize ({form.MaximumSize}) larger than default ({form.Size})");
+            AssertTrue(form.MaximumSize.Width > form.MinimumSize.Width && form.MaximumSize.Height > form.MinimumSize.Height,
+                $"SetupSettingsForm must enforce balanced MaximumSize ({form.MaximumSize}) larger than MinimumSize ({form.MinimumSize})");
             AssertTrue((lblConnStatus.Anchor & AnchorStyles.Bottom) != 0, "lblConnectionStatus should anchor Bottom to grow vertically");
 
-            int initialDgvH = dgv.Height;
-            int initialGrpW = grpPreviews.Width;
-            int initialGrpH = grpPreviews.Height;
-            int initialPicW = picSmall.Width;
-            int initialPicH = picSmall.Height;
+            Size expectedSettingsDefault = ResponsiveLayoutHelper.ComputeDefaultWindowOuterSize(
+                form.MinimumSize,
+                form.MaximumSize,
+                Screen.FromPoint(Point.Empty).WorkingArea);
+            AssertEqual(expectedSettingsDefault, form.Size, "SetupSettingsForm must open at its maximum allowed size (clamped to screen working area)");
+
+            form.Size = form.MinimumSize;
+            Application.DoEvents();
+            int minDgvH = dgv.Height;
+            int minGrpW = grpPreviews.Width;
+            int minGrpH = grpPreviews.Height;
+            int minPicW = picSmall.Width;
+            int minPicH = picSmall.Height;
 
             form.Size = form.MaximumSize;
             Application.DoEvents();
             AssertEqual(form.MaximumSize, form.Size, "Expanding Settings to MaximumSize must reach capped bounds cleanly");
 
-            AssertTrue(dgv.Height > initialDgvH + 80, "Object types grid must grow vertically on resize");
-            AssertTrue(grpPreviews.Width > initialGrpW + 300, "Example previews GroupBox must expand horizontally");
-            AssertTrue(grpPreviews.Height > initialGrpH + 60, "Example previews GroupBox must grow vertically on resize");
+            AssertTrue(dgv.Height > minDgvH + 80, "Object types grid must grow vertically on resize");
+            AssertTrue(grpPreviews.Width > minGrpW + 300, "Example previews GroupBox must expand horizontally");
+            AssertTrue(grpPreviews.Height > minGrpH + 60, "Example previews GroupBox must grow vertically on resize");
 
-            AssertTrue(picSmall.Width > initialPicW + 100, "SmallBox example preview must expand horizontally");
-            AssertTrue(picMag.Width > initialPicW + 100, "Magnet example preview must expand horizontally");
-            AssertTrue(picFlask.Width > initialPicW + 100, "Flask example preview must expand horizontally");
-            AssertTrue(picSmall.Height > initialPicH + 60, "Example preview PictureBoxes must expand vertically");
+            AssertTrue(picSmall.Width > minPicW + 100, "SmallBox example preview must expand horizontally");
+            AssertTrue(picMag.Width > minPicW + 100, "Magnet example preview must expand horizontally");
+            AssertTrue(picFlask.Width > minPicW + 100, "Flask example preview must expand horizontally");
+            AssertTrue(picSmall.Height > minPicH + 60, "Example preview PictureBoxes must expand vertically");
 
             AssertTrue(Math.Abs(picSmall.Width - picMag.Width) <= 2 && Math.Abs(picMag.Width - picFlask.Width) <= 2,
                 $"Example preview widths should stay balanced ({picSmall.Width}, {picMag.Width}, {picFlask.Width})");
@@ -5098,7 +5147,7 @@ namespace OpenBISLabelStudio.Tests
             var tabPicSmall = FindControl<PictureBox>(tabForm, "picPreviewSmallBox");
             var tabPicFlask = FindControl<PictureBox>(tabForm, "picPreviewFlask");
             var tabGrp = FindControl<GroupBox>(tabForm, "grpExamplePreviews");
-            AssertTrue(tabPicSmall.Width > initialPicW + 100 && tabPicFlask.Width > initialPicW + 100,
+            AssertTrue(tabPicSmall.Width > minPicW + 100 && tabPicFlask.Width > minPicW + 100,
                 "Resizing before switching to ObjectTypes tab must scale example previews");
             AssertEqual(tabGrp.ClientSize.Width - tabPicSmall.Left, tabPicFlask.Right,
                 "Flask preview right edge must match symmetric margin");
@@ -5106,6 +5155,24 @@ namespace OpenBISLabelStudio.Tests
 
         private static void ResponsiveLayoutHelperComputesExactColumnsAndSplits()
         {
+            Size largeScreen = ResponsiveLayoutHelper.ComputeDefaultWindowOuterSize(
+                new Size(916, 539),
+                new Size(1456, 819),
+                new Rectangle(0, 0, 2560, 1400));
+            AssertEqual(new Size(1456, 819), largeScreen, "Default outer size on large screen must equal MaximumSize");
+
+            Size smallScreen = ResponsiveLayoutHelper.ComputeDefaultWindowOuterSize(
+                new Size(916, 539),
+                new Size(1456, 819),
+                new Rectangle(0, 0, 1366, 728));
+            AssertEqual(new Size(1366, 728), smallScreen, "Default outer size must clamp to smaller screen WorkingArea");
+
+            Size tinyScreen = ResponsiveLayoutHelper.ComputeDefaultWindowOuterSize(
+                new Size(916, 539),
+                new Size(1456, 819),
+                new Rectangle(0, 0, 800, 500));
+            AssertEqual(new Size(916, 539), tinyScreen, "Default outer size must never shrink below MinimumSize");
+
             var cols = ResponsiveLayoutHelper.ComputeHorizontalColumns(40, 1040, 25, 3);
             AssertEqual(3, cols.Length, "Expected 3 columns");
             AssertEqual(40, cols[0].Left, "Col 0 left mismatch");
@@ -5283,6 +5350,11 @@ namespace OpenBISLabelStudio.Tests
 
                 if (rendered.Width == 1092 && rendered.Height == 680 && rendered is Bitmap renderedBmp)
                 {
+                    AssertTrue(Math.Abs(renderedBmp.HorizontalResolution - 720f) < 2f,
+                        $"Rendered Flask preview must embed ~720 DPI horizontal resolution, got {renderedBmp.HorizontalResolution}");
+                    AssertTrue(Math.Abs(renderedBmp.VerticalResolution - 720f) < 2f,
+                        $"Rendered Flask preview must embed ~720 DPI vertical resolution, got {renderedBmp.VerticalResolution}");
+
                     // Check center horizontal line inside (158, 84, 429, 411) contains crisp dark ink from the cyan line.
                     bool hasDarkInk = false;
                     int midY = 84 + 411 / 2;
@@ -5299,8 +5371,333 @@ namespace OpenBISLabelStudio.Tests
                         }
                     }
                     AssertTrue(hasDarkInk, "720-DPI rendered Flask label must overlay crisp dark ink in elnPreview center");
+
+                    // Verify dotted printable-area margin guide is present even when templatePath is opened directly by b-PAC
+                    bool hasTopMarginDots = false;
+                    int marginGuideY = 84 - 2;
+                    for (int x = 400; x < 600; x++)
+                    {
+                        Color c = renderedBmp.GetPixel(x, marginGuideY);
+                        if (c.R == 130 && c.G == 130 && c.B == 130)
+                        {
+                            hasTopMarginDots = true;
+                            break;
+                        }
+                    }
+                    AssertTrue(hasTopMarginDots, "720-DPI rendered Flask label must include dotted printable-area guide along top margin");
                 }
             });
+        }
+
+        private static void ObjectTypeListSortsSelectedFirstAlphabeticallyAndSanitizesNan()
+        {
+            // 1. Backend sanitization of "nan" descriptions from pandas
+            List<ConfiguredOpenBisType> built = LabelStudioBackend.BuildInitialTypeRows(
+                new[]
+                {
+                    new OpenBisTypeInfoDto { Code = "STORAGE", Description = "nan" },
+                    new OpenBisTypeInfoDto { Code = "ENTRY", Description = "NaN" },
+                    new OpenBisTypeInfoDto { Code = "ALPHA", Description = "Alpha Sample" }
+                },
+                Array.Empty<ConfiguredOpenBisType>());
+            AssertEqual("Storage", built.Find(t => t.Code == "STORAGE")?.DisplayName, "'nan' description must fall back to formatted code");
+            AssertEqual("Entry", built.Find(t => t.Code == "ENTRY")?.DisplayName, "'NaN' description must fall back to formatted code");
+
+            // 2. SetupSettingsForm grid shows selected types at top alphabetically, then unselected alphabetically
+            byte[] validPng;
+            using (var bmp = new Bitmap(1, 1))
+            using (var ms = new MemoryStream())
+            {
+                bmp.Save(ms, System.Drawing.Imaging.ImageFormat.Png);
+                validPng = ms.ToArray();
+            }
+
+            var stub = new StubLabelStudioBackend(validPng);
+            using var form = new SetupSettingsForm(stub, SetupDialogMode.Settings, SetupWizardStep.ObjectTypes);
+            form.ApplyTypeRows(new[]
+            {
+                new ObjectTypeRowDto { IsSelected = false, Code = "ZETA", DisplayName = "Zeta", TemplateProfile = LabelTemplateProfile.Generic },
+                new ObjectTypeRowDto { IsSelected = true, Code = "SUBSTANCE", DisplayName = "Substance", TemplateProfile = LabelTemplateProfile.Molecule },
+                new ObjectTypeRowDto { IsSelected = false, Code = "ALPHA", DisplayName = "Alpha", TemplateProfile = LabelTemplateProfile.Generic },
+                new ObjectTypeRowDto { IsSelected = true, Code = "CRYSTAL", DisplayName = "Crystal", TemplateProfile = LabelTemplateProfile.Generic },
+                new ObjectTypeRowDto { IsSelected = false, Code = "BETA", DisplayName = "Beta", TemplateProfile = LabelTemplateProfile.Generic }
+            });
+
+            var grid = FindControl<DataGridView>(form, "dgvObjectTypes");
+            AssertEqual(5, grid.Rows.Count, "Expected all 5 rows in grid");
+            string[] expectedOrder = { "CRYSTAL", "SUBSTANCE", "ALPHA", "BETA", "ZETA" };
+            bool[] expectedChecked = { true, true, false, false, false };
+            for (int i = 0; i < expectedOrder.Length; i++)
+            {
+                string label = grid.Rows[i].Cells[1].Value?.ToString() ?? "";
+                bool isChecked = Convert.ToBoolean(grid.Rows[i].Cells[0].Value);
+                AssertEqual(expectedChecked[i], isChecked, $"Row {i} checked state mismatch");
+                AssertTrue(label.Contains(expectedOrder[i], StringComparison.OrdinalIgnoreCase),
+                    $"Row {i} expected {expectedOrder[i]}, actual '{label}'");
+            }
+        }
+
+        private static void SmallBoxStudiedByLeavesBlankWhenUsernameMissing()
+        {
+            var missingUsername = new SampleDetailsDto
+            {
+                StudiedBy = "Jane Doe",
+                StudiedByName = "Jane Doe",
+                StudiedByUsername = ""
+            };
+            AssertEqual("", LabelPreviewRenderer.ResolveStudiedByText(LabelTemplateType.SmallBox12mm, missingUsername),
+                "SmallBox12mm must leave studiedBy blank when StudiedByUsername is missing instead of falling back to full name");
+            AssertEqual("Jane Doe", LabelPreviewRenderer.ResolveStudiedByText(LabelTemplateType.Magnet12mm, missingUsername),
+                "Magnet12mm must still display StudiedByName");
+
+            var whitespaceUsername = new SampleDetailsDto
+            {
+                StudiedBy = "Jane Doe",
+                StudiedByName = "Jane Doe",
+                StudiedByUsername = "   "
+            };
+            AssertEqual("", LabelPreviewRenderer.ResolveStudiedByText(LabelTemplateType.SmallBox12mm, whitespaceUsername),
+                "SmallBox12mm must treat whitespace username as missing");
+
+            var withUsername = new SampleDetailsDto
+            {
+                StudiedBy = "Jane Doe",
+                StudiedByName = "Jane Doe",
+                StudiedByUsername = "jdoe"
+            };
+            AssertEqual("jdoe", LabelPreviewRenderer.ResolveStudiedByText(LabelTemplateType.SmallBox12mm, withUsername),
+                "SmallBox12mm must use StudiedByUsername when present");
+        }
+
+        private static void SlotStatusBitmapsFillBoxSeamlesslyWithoutInnerBorder()
+        {
+            Size? firstSize = null;
+            foreach (LabelTemplateType slot in Enum.GetValues<LabelTemplateType>())
+            {
+                using Bitmap loading = LabelPreviewRenderer.CreateLoadingPreviewBitmap(slot, LabelTemplateProfile.Molecule);
+                using Bitmap fallback = LabelPreviewRenderer.CreateFallbackPreviewBitmap(slot, LabelTemplateProfile.Generic, "Preview unavailable");
+
+                AssertTrue(loading.Width >= 500 && loading.Height >= 200,
+                    $"Status bitmap for {slot} should be high-res ({loading.Width}x{loading.Height})");
+                if (firstSize == null)
+                {
+                    firstSize = loading.Size;
+                }
+                else
+                {
+                    AssertEqual(firstSize.Value, loading.Size,
+                        $"All slots must share uniform status card dimensions so text scales identically ({slot})");
+                }
+
+                foreach (Bitmap bmp in new[] { loading, fallback })
+                {
+                    // Outer edges must seamlessly match the PictureBox workspace mat (no floating dark-gray inner frame).
+                    Color expectedBg = LabelPreviewRenderer.PreviewCanvasBackColor;
+                    for (int inset = 0; inset <= 3; inset++)
+                    {
+                        Color topMid = bmp.GetPixel(bmp.Width / 2, inset);
+                        Color botMid = bmp.GetPixel(bmp.Width / 2, bmp.Height - 1 - inset);
+                        Color leftMid = bmp.GetPixel(inset, bmp.Height / 2);
+                        Color rightMid = bmp.GetPixel(bmp.Width - 1 - inset, bmp.Height / 2);
+                        AssertEqual(expectedBg.ToArgb(), topMid.ToArgb(), $"Top edge pixel at inset {inset} must match PreviewCanvasBackColor");
+                        AssertEqual(expectedBg.ToArgb(), botMid.ToArgb(), $"Bottom edge pixel at inset {inset} must match PreviewCanvasBackColor");
+                        AssertEqual(expectedBg.ToArgb(), leftMid.ToArgb(), $"Left edge pixel at inset {inset} must match PreviewCanvasBackColor");
+                        AssertEqual(expectedBg.ToArgb(), rightMid.ToArgb(), $"Right edge pixel at inset {inset} must match PreviewCanvasBackColor");
+                    }
+
+                    // Interior must contain rendered text pixels.
+                    bool hasTextInk = false;
+                    for (int y = 20; y < bmp.Height - 20 && !hasTextInk; y += 2)
+                    {
+                        for (int x = 20; x < bmp.Width - 20; x += 2)
+                        {
+                            Color c = bmp.GetPixel(x, y);
+                            if (c.R < 200 || c.G < 200 || c.B < 200)
+                            {
+                                hasTextInk = true;
+                                break;
+                            }
+                        }
+                    }
+                    AssertTrue(hasTextInk, $"Status bitmap for {slot} must render visible status text");
+                }
+            }
+        }
+
+        private static void PtouchPreviewFrameDrawsWorkspaceMatSolidTapeBorderAndDottedMargins()
+        {
+            string templatesDir = Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "templates");
+            string flaskPath = Path.Combine(templatesDir, "template_molecule_flask_24mm.lbx");
+            string boxPath = Path.Combine(templatesDir, "template_molecule_box_12mm.lbx");
+
+            bool parsedFlask = LabelPreviewRenderer.TryReadLbxPaperMarginsPt(
+                flaskPath,
+                out double flaskLeft,
+                out double flaskTop,
+                out double flaskRight,
+                out double flaskBottom);
+            AssertTrue(parsedFlask, "Must parse landscape margins from template_molecule_flask_24mm.lbx");
+            AssertTrue(Math.Abs(flaskLeft - 5.6) < 0.1, $"Expected Flask left margin ~5.6pt, got {flaskLeft}");
+            AssertTrue(Math.Abs(flaskTop - 8.4) < 0.1, $"Expected Flask top margin ~8.4pt, got {flaskTop}");
+            AssertTrue(Math.Abs(flaskRight - 5.6) < 0.1, $"Expected Flask right margin ~5.6pt, got {flaskRight}");
+            AssertTrue(Math.Abs(flaskBottom - 8.4) < 0.1, $"Expected Flask bottom margin ~8.4pt, got {flaskBottom}");
+
+            bool parsedBox = LabelPreviewRenderer.TryReadLbxPaperMarginsPt(
+                boxPath,
+                out double boxLeft,
+                out double boxTop,
+                out double boxRight,
+                out double boxBottom);
+            AssertTrue(parsedBox, "Must parse landscape margins from template_molecule_box_12mm.lbx");
+            AssertTrue(Math.Abs(boxLeft - 5.6) < 0.1, $"Expected Small Box left margin ~5.6pt, got {boxLeft}");
+            AssertTrue(Math.Abs(boxTop - 2.8) < 0.1, $"Expected Small Box top margin ~2.8pt, got {boxTop}");
+            AssertTrue(Math.Abs(boxRight - 5.6) < 0.1, $"Expected Small Box right margin ~5.6pt, got {boxRight}");
+            AssertTrue(Math.Abs(boxBottom - 2.8) < 0.1, $"Expected Small Box bottom margin ~2.8pt, got {boxBottom}");
+
+            // Build a 1092x680 synthetic white Flask label with black ink crossing the top margin boundary
+            using var labelBmp = new Bitmap(1092, 680, System.Drawing.Imaging.PixelFormat.Format32bppArgb);
+            using (Graphics g = Graphics.FromImage(labelBmp))
+            {
+                g.Clear(Color.White);
+                using var blackBrush = new SolidBrush(Color.Black);
+                g.FillRectangle(blackBrush, 300, 60, 40, 60); // crosses y=84 top margin
+            }
+
+            using Bitmap framed = LabelPreviewRenderer.ApplyPtouchPreviewFrame(
+                labelBmp,
+                horizontalPt: 109.2,
+                verticalPt: 68.0,
+                leftMarginPt: 5.6,
+                topMarginPt: 8.4,
+                rightMarginPt: 5.6,
+                bottomMarginPt: 8.4);
+
+            // Exact physical tape dimensions preserved with embedded 720-DPI physical resolution metadata
+            AssertEqual(1092, framed.Width, "Physical label preview width must match exact tape pixels");
+            AssertEqual(680, framed.Height, "Physical label preview height must match exact tape pixels");
+            AssertTrue(Math.Abs(framed.HorizontalResolution - 720f) < 1f, $"Expected ~720 DPI horizontal resolution, got {framed.HorizontalResolution}");
+            AssertTrue(Math.Abs(framed.VerticalResolution - 720f) < 1f, $"Expected ~720 DPI vertical resolution, got {framed.VerticalResolution}");
+
+            // Round-trip PNG bytes through Form1.DecodePngBitmap must preserve physical DPI for PtouchPreviewBox rulers
+            byte[] pngBytes = LabelPreviewRenderer.EncodeImageAsPngBytes(framed);
+            using Bitmap decoded = Form1.DecodePngBitmap(pngBytes);
+            AssertTrue(Math.Abs(decoded.HorizontalResolution - 720f) < 1f,
+                $"DecodePngBitmap must preserve physical horizontal DPI, got {decoded.HorizontalResolution}");
+            AssertTrue(Math.Abs(decoded.VerticalResolution - 720f) < 1f,
+                $"DecodePngBitmap must preserve physical vertical DPI, got {decoded.VerticalResolution}");
+
+            // Interior white surface remains pure white
+            Color interiorWhite = framed.GetPixel(500, 340);
+            AssertTrue(interiorWhite.R == 255 && interiorWhite.G == 255 && interiorWhite.B == 255,
+                $"Interior label surface must remain pure white, got {interiorWhite}");
+
+            // Dotted printable-area guide appears along top margin (~84px) without overwriting black ink
+            int topGuideBandY = 84 - 2;
+            bool foundDot = false;
+            bool foundGap = false;
+            for (int x = 400; x < 600; x++)
+            {
+                Color px = framed.GetPixel(x, topGuideBandY);
+                if (px.R >= 100 && px.R <= 170) foundDot = true;
+                if (px.R == 255 && px.G == 255 && px.B == 255) foundGap = true;
+            }
+            AssertTrue(foundDot && foundGap, "Expected alternating gray dots and white gaps along printable-area top guide");
+
+            // Black ink crossing y=84 at x=320 must remain solid black (never overwritten by gray guide dots)
+            Color preservedInk = framed.GetPixel(320, topGuideBandY);
+            AssertTrue(preservedInk.R == 0 && preservedInk.G == 0 && preservedInk.B == 0,
+                $"Dotted margin guide must never overwrite dark label ink, got {preservedInk}");
+        }
+
+        private static void PtouchPreviewBoxRendersMillimeterRulersAndHidesThemOnStatusCards()
+        {
+            // 1. Physical dimension extraction from high-DPI preview vs 96-DPI status card
+            using var flaskBmp = new Bitmap(1092, 680, System.Drawing.Imaging.PixelFormat.Format32bppArgb);
+            flaskBmp.SetResolution(720f, 720f);
+            using (Graphics g = Graphics.FromImage(flaskBmp))
+            {
+                g.Clear(Color.White);
+            }
+
+            AssertTrue(PtouchPreviewBox.TryComputePhysicalSizeMm(flaskBmp, out double widthMm, out double heightMm),
+                "720-DPI physical label must compute physical mm dimensions");
+            AssertTrue(Math.Abs(widthMm - 38.523) < 0.1, $"Expected Flask width ~38.5mm, got {widthMm}");
+            AssertTrue(Math.Abs(heightMm - 23.989) < 0.1, $"Expected Flask height ~24.0mm, got {heightMm}");
+
+            using Bitmap loadingCard = LabelPreviewRenderer.CreateLoadingPreviewBitmap(
+                LabelTemplateType.Flask24mm,
+                LabelTemplateProfile.Molecule);
+            AssertFalse(PtouchPreviewBox.TryComputePhysicalSizeMm(loadingCard, out _, out _),
+                "96-DPI loading status card must not activate physical millimeter rulers");
+
+            // 2. Real WinForms paint check for PtouchPreviewBox with physical label vs status card
+            using var previewBox = new PtouchPreviewBox
+            {
+                Size = new Size(287, 124),
+                BackColor = LabelPreviewRenderer.PreviewCanvasBackColor,
+                BorderStyle = BorderStyle.FixedSingle,
+                SizeMode = PictureBoxSizeMode.Zoom
+            };
+
+            previewBox.Image = flaskBmp;
+            using (var renderedLabelView = new Bitmap(previewBox.Width, previewBox.Height))
+            {
+                previewBox.DrawToBitmap(renderedLabelView, new Rectangle(0, 0, previewBox.Width, previewBox.Height));
+                PtouchPreviewLayout layout = PtouchPreviewBox.ComputeLayout(
+                    previewBox.ClientSize,
+                    flaskBmp.Size,
+                    dpiScale: 1.0,
+                    showRulers: true);
+
+                AssertTrue(layout.RulerHeight > 0 && layout.RulerWidth > 0, "Ruler tracks must have positive size");
+                AssertTrue(layout.LabelBounds.Left >= layout.RulerWidth && layout.LabelBounds.Top >= layout.RulerHeight,
+                    "Zoomed label must sit inside workspace below/right of rulers");
+
+                // BorderStyle.FixedSingle offsets client origin by 1px in DrawToBitmap
+                int clientOx = 1;
+                int clientOy = 1;
+                // Top ruler inactive zone (between left ruler and label left edge) has blue-gray fill
+                Color inactiveTopPx = renderedLabelView.GetPixel(clientOx + layout.RulerWidth + 4, clientOy + 4);
+                AssertTrue(inactiveTopPx.B > inactiveTopPx.R && inactiveTopPx.R > 215,
+                    $"Expected subtle blue-gray inactive top ruler pixel, got {inactiveTopPx}");
+
+                // Top ruler active zone above center of label has white highlight background
+                Color activeTopPx = renderedLabelView.GetPixel(
+                    clientOx + layout.LabelBounds.Left + (layout.LabelBounds.Width / 2),
+                    clientOy + 2);
+                AssertTrue(activeTopPx.R == 255 && activeTopPx.G == 255 && activeTopPx.B == 255,
+                    $"Expected white active highlight on top ruler above label, got {activeTopPx}");
+
+                // Crisp physical tape outline borders the label top edge
+                Color borderPx = renderedLabelView.GetPixel(
+                    clientOx + layout.LabelBounds.Left + (layout.LabelBounds.Width / 2),
+                    clientOy + layout.LabelBounds.Top - 1);
+                AssertTrue(borderPx.R < 130 && borderPx.G < 130 && borderPx.B < 130,
+                    $"Expected crisp dark-gray physical border above label, got {borderPx}");
+            }
+
+            // Status card hides rulers completely so top-left blends seamlessly with PreviewCanvasBackColor
+            previewBox.Image = loadingCard;
+            using (var renderedStatusView = new Bitmap(previewBox.Width, previewBox.Height))
+            {
+                previewBox.DrawToBitmap(renderedStatusView, new Rectangle(0, 0, previewBox.Width, previewBox.Height));
+                Color statusCorner = renderedStatusView.GetPixel(4, 4);
+                AssertEqual(LabelPreviewRenderer.PreviewCanvasBackColor.ToArgb(), statusCorner.ToArgb(),
+                    "Loading status card must render without rulers and match PreviewCanvasBackColor seamlessly");
+            }
+
+            // 3. Verify both Form1 and SetupSettingsForm use PtouchPreviewBox for all 3 slots
+            byte[] validPng = LabelPreviewRenderer.EncodeImageAsPngBytes(loadingCard);
+            var stub = new StubLabelStudioBackend(validPng);
+            using var mainForm = new Form1(stub);
+            AssertTrue(FindControl<PictureBox>(mainForm, "smallBoxLabelPreview") is PtouchPreviewBox, "smallBoxLabelPreview must be PtouchPreviewBox");
+            AssertTrue(FindControl<PictureBox>(mainForm, "magnetLabelPreview") is PtouchPreviewBox, "magnetLabelPreview must be PtouchPreviewBox");
+            AssertTrue(FindControl<PictureBox>(mainForm, "flaskLabelPreview") is PtouchPreviewBox, "flaskLabelPreview must be PtouchPreviewBox");
+
+            using var settingsForm = new SetupSettingsForm(stub, SetupDialogMode.Settings, SetupWizardStep.ObjectTypes);
+            AssertTrue(FindControl<PictureBox>(settingsForm, "picPreviewSmallBox") is PtouchPreviewBox, "picPreviewSmallBox must be PtouchPreviewBox");
+            AssertTrue(FindControl<PictureBox>(settingsForm, "picPreviewMagnet") is PtouchPreviewBox, "picPreviewMagnet must be PtouchPreviewBox");
+            AssertTrue(FindControl<PictureBox>(settingsForm, "picPreviewFlask") is PtouchPreviewBox, "picPreviewFlask must be PtouchPreviewBox");
         }
 
         private static void ShowOffscreen(Form form)

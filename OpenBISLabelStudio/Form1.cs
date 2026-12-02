@@ -119,6 +119,10 @@ namespace OpenBISLabelStudio
             _baseMinCardHeight = Math.Max(120, (int)Math.Round(smallBoxLabelGroupBox.Height * (296.0 / 326.0)));
             _hasLayoutBaseline = true;
             ApplyWindowSizeConstraints();
+            Size = ResponsiveLayoutHelper.ComputeDefaultWindowOuterSize(
+                MinimumSize,
+                MaximumSize,
+                Screen.FromControl(this).WorkingArea);
         }
 
         private void ApplyWindowSizeConstraints()
@@ -396,6 +400,11 @@ namespace OpenBISLabelStudio
                 using var ms = new MemoryStream(pngBytes);
                 using var decoded = Image.FromStream(ms, useEmbeddedColorManagement: false, validateImageData: true);
                 bitmap = new Bitmap(decoded);
+                if (decoded.HorizontalResolution > 0 && decoded.VerticalResolution > 0)
+                {
+                    bitmap.SetResolution(decoded.HorizontalResolution, decoded.VerticalResolution);
+                }
+
                 return true;
             }
             catch
@@ -408,7 +417,7 @@ namespace OpenBISLabelStudio
         {
             var bmp = new Bitmap(240, 80, System.Drawing.Imaging.PixelFormat.Format32bppArgb);
             using Graphics g = Graphics.FromImage(bmp);
-            g.Clear(Color.White);
+            g.Clear(Color.FromArgb(237, 237, 238));
             return bmp;
         }
 
