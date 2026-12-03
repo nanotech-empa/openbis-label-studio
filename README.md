@@ -16,13 +16,9 @@ Make sure your lab computer has:
 
 ## Step 1: Install Required Software
 
-Do these four one-time steps on the lab PC (skip any item that is already installed):
+Do these three one-time steps on the lab PC (skip any item that is already installed). You do **not** need Visual Studio or a separate .NET installation — the release `.zip` already bundles the .NET 10 runtime.
 
-### 1. Install the .NET 10 Desktop Runtime (x64)
-1. Go to Microsoft's [.NET 10 Download page](https://dotnet.microsoft.com/download/dotnet/10.0).
-2. Under **.NET Desktop Runtime**, download and run the **Windows x64** installer.
-
-### 2. Install Python 3.9+ and `pybis`
+### 1. Install Python 3.9+ and `pybis`
 1. Download and install **Python 3** (3.9 or newer) from [python.org/downloads](https://www.python.org/downloads/).
    - **Important:** During installation, check **"Add python.exe to PATH"**.
 2. Open **PowerShell** (or **Command Prompt**) and install `pybis`:
@@ -36,24 +32,25 @@ Do these four one-time steps on the lab PC (skip any item that is already instal
    ```
    You should see a Python version number and `pybis OK`.
 
-### 3. Install Brother Printer Drivers
+### 2. Install Brother Printer Drivers
 1. Install the **Brother PT-P700** Windows printer driver from Brother's support website (if not already installed).
 2. Connect your printer(s) and confirm they show up under Windows **Settings → Bluetooth & devices → Printers & scanners** (for example, one queue for 12 mm tape and another for 24 mm tape).
 
-### 4. Install the Brother b-PAC SDK (64-bit / x64)
+### 3. Install the Brother b-PAC SDK (64-bit / x64)
 1. Download the **Brother b-PAC SDK (64-bit, version 3.1 or later)** from the [Brother b-PAC Developer page](https://support.brother.com/g/s/es/dev/en/bpac/download/index.html).
    - **Important:** Make sure you install the **64-bit (x64)** version, not the 32-bit version.
 2. Run the installer with the default options.
 
 ---
 
-## Step 2: Install openBIS Label Studio
+## Step 2: Download & Install openBIS Label Studio
 
-1. Download or copy the **openBIS Label Studio** application folder onto your PC in a permanent location (for example, `C:\Apps\openBISLabelStudio\`).
-   - If you received a `.zip` file, right-click it and choose **Extract All...** first — do not run the app from inside a zip archive.
-2. **Keep all files in the folder together** — especially `OpenBISLabelStudio.exe`, `openbis_fetch.py`, and the `templates\` subfolder.
-3. *(Optional)* Create a Desktop shortcut: right-click **`OpenBISLabelStudio.exe`** → **Show more options** → **Send to → Desktop (create shortcut)**.
-4. Double-click **`OpenBISLabelStudio.exe`** to launch the app.
+1. Open the [**GitHub Releases**](https://github.com/nanotech-empa/openbis-label-studio/releases) page and download the latest `openBIS-Label-Studio-...-win-x64.zip` file.
+2. Right-click the downloaded `.zip` file and choose **Extract All...** into a permanent folder on your PC (for example, `C:\Apps\`).
+   - Do **not** run the app from inside the `.zip` archive without extracting it first.
+3. Open the extracted `openBISLabelStudio` folder and **keep all files in the folder together** — especially `OpenBISLabelStudio.exe`, `openbis_fetch.py`, and the `templates\` subfolder.
+4. *(Optional)* Create a Desktop shortcut: right-click **`OpenBISLabelStudio.exe`** → **Show more options** → **Send to → Desktop (create shortcut)**.
+5. Double-click **`OpenBISLabelStudio.exe`** to launch the app.
 
 > **Note:** All your settings are saved automatically in a `config\` folder next to `OpenBISLabelStudio.exe`. You never need to edit configuration files by hand.
 
@@ -160,8 +157,8 @@ This application was created by **Fabio Lopes** with the help of **Gemini**.
 # Run Python openbis_fetch.py tests
 pytest tests/test_openbis_fetch.py -v
 
-# Publish a clean distributable Release folder (contains no config/ secrets)
-& "C:\Program Files\Microsoft Visual Studio\18\Community\MSBuild\Current\Bin\MSBuild.exe" OpenBISLabelStudio\OpenBISLabelStudio.csproj /t:Publish /p:Configuration=Release /p:PublishDir="C:\path\to\deploy-folder\" /v:minimal
+# Create a clean self-contained Windows x64 Release .zip under dist\ (for GitHub Releases; contains no config/ secrets)
+powershell -ExecutionPolicy Bypass -File .\scripts\publish-release.ps1 -Version 1.0.0
 ```
 
 </details>

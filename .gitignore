@@ -17,6 +17,7 @@ openbis_results.json
 [Oo]bj/
 [Dd]ebug/
 [Rr]elease/
+dist/
 .vs/
 *.user
 *.suo
