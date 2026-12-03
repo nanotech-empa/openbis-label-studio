@@ -1702,7 +1702,7 @@ namespace OpenBISLabelStudio.Services
                 bool hasBrother = installedPrinters.Any(p => !string.IsNullOrWhiteSpace(p) && p.Contains("Brother", StringComparison.OrdinalIgnoreCase));
                 string printerMode = hasBrother ? "brother" : "pdf";
                 string cacheDir = Path.Combine(Path.GetTempPath(), "openbis_example_preview_cache");
-                string fileName = $"{profile}_{slot}_{info.Length}_{info.LastWriteTimeUtc.Ticks}_{PreviewExportResolutionDpi}_{printerMode}_v7.png";
+                string fileName = $"{profile}_{slot}_{info.Length}_{info.LastWriteTimeUtc.Ticks}_{PreviewExportResolutionDpi}_{printerMode}_v8.png";
                 return Path.Combine(cacheDir, fileName);
             }
             catch
@@ -2503,25 +2503,18 @@ namespace OpenBISLabelStudio.Services
 
         /// <summary>
         /// Resolves the <c>studiedBy</c> label text for the target <paramref name="slot"/>.
-        /// Small Box labels use the person's username strictly (leaving the field blank when unavailable,
-        /// never falling back to the person's full name); Magnet labels use the person's full name.
+        /// Both Small Box and Magnet 12mm molecule labels use the person's username strictly
+        /// (leaving the field blank when unavailable, never falling back to the person's full name).
         /// </summary>
         public static string ResolveStudiedByText(LabelTemplateType slot, SampleDetailsDto details)
         {
             ArgumentNullException.ThrowIfNull(details);
 
-            if (slot == LabelTemplateType.SmallBox12mm)
+            if (slot == LabelTemplateType.SmallBox12mm || slot == LabelTemplateType.Magnet12mm)
             {
                 return string.IsNullOrWhiteSpace(details.StudiedByUsername)
                     ? ""
                     : details.StudiedByUsername.Trim();
-            }
-
-            if (slot == LabelTemplateType.Magnet12mm)
-            {
-                return !string.IsNullOrWhiteSpace(details.StudiedByName)
-                    ? details.StudiedByName.Trim()
-                    : (details.StudiedBy?.Trim() ?? "");
             }
 
             return details.StudiedBy?.Trim() ?? "";
@@ -2555,7 +2548,7 @@ namespace OpenBISLabelStudio.Services
 
             if (profile == LabelTemplateProfile.Molecule)
             {
-                // 3. Studied By (Small Box uses Username strictly, Magnet uses Full Name)
+                // 3. Studied By (Small Box and Magnet 12mm use Username strictly; blank when unavailable)
                 bpac.Object? studiedByObj = doc.GetObject("studiedBy");
                 if (studiedByObj != null)
                 {

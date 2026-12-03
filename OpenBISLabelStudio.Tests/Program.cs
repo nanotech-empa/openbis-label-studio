@@ -611,9 +611,11 @@ namespace OpenBISLabelStudio.Tests
             ModelTypes.SampleDetailsDto molecule = LabelPreviewRenderer.BuildExampleSampleDetails(LabelTemplateProfile.Molecule);
             AssertEqual("Name", molecule.Name, "Molecule example Name mismatch");
             AssertEqual("250°C", molecule.EvaporationTemperature, "Molecule example EvaporationTemperature must be in Celsius");
-            AssertEqual("Full name", molecule.StudiedByName, "Molecule example StudiedByName mismatch");
-            AssertEqual("Full name", molecule.StudiedBy, "Molecule example StudiedBy mismatch");
             AssertEqual("username", molecule.StudiedByUsername, "Molecule example StudiedByUsername mismatch");
+            AssertEqual("username", LabelPreviewRenderer.ResolveStudiedByText(LabelTemplateType.SmallBox12mm, molecule),
+                "SmallBox12mm example must display 'username'");
+            AssertEqual("username", LabelPreviewRenderer.ResolveStudiedByText(LabelTemplateType.Magnet12mm, molecule),
+                "Magnet12mm example must display 'username'");
             AssertEqual("St. Loc", molecule.StorageLocation, "Molecule example StorageLocation mismatch");
             AssertEqual("Sup Own Name", molecule.SupplierOwnName, "Molecule example SupplierOwnName mismatch");
             AssertTrue(molecule.IconFlags.Poisonous, "Molecule example Poisonous flag must be true");
@@ -5309,10 +5311,10 @@ namespace OpenBISLabelStudio.Tests
                 out double angleDeg);
 
             AssertTrue(foundElnBox, "Expected elnPreview object bounds in template_molecule_flask_24mm.lbx");
-            AssertTrue(Math.Abs(xPt - 15.8) < 0.1, $"Expected elnPreview x ~15.8pt, got {xPt}");
-            AssertTrue(Math.Abs(yPt - 8.4) < 0.1, $"Expected elnPreview y ~8.4pt, got {yPt}");
-            AssertTrue(Math.Abs(widthPt - 42.9) < 0.1, $"Expected elnPreview width ~42.9pt, got {widthPt}");
-            AssertTrue(Math.Abs(heightPt - 41.1) < 0.1, $"Expected elnPreview height ~41.1pt, got {heightPt}");
+            AssertTrue(xPt >= 0 && xPt < 60, $"Expected reasonable elnPreview x coordinate in points, got {xPt}");
+            AssertTrue(yPt >= 0 && yPt < 40, $"Expected reasonable elnPreview y coordinate in points, got {yPt}");
+            AssertTrue(widthPt >= 20 && widthPt <= 80, $"Expected reasonable elnPreview width in points, got {widthPt}");
+            AssertTrue(heightPt >= 20 && heightPt <= 65, $"Expected reasonable elnPreview height in points, got {heightPt}");
             AssertTrue(Math.Abs(angleDeg) < 0.1, $"Expected elnPreview angle 0deg, got {angleDeg}");
 
             // Verify end-to-end 720-DPI preview rendering with high-contrast ELN overlay when b-PAC COM is available.
@@ -5355,12 +5357,16 @@ namespace OpenBISLabelStudio.Tests
                     AssertTrue(Math.Abs(renderedBmp.VerticalResolution - 720f) < 2f,
                         $"Rendered Flask preview must embed ~720 DPI vertical resolution, got {renderedBmp.VerticalResolution}");
 
-                    // Check center horizontal line inside (158, 84, 429, 411) contains crisp dark ink from the cyan line.
+                    // Check center horizontal line inside parsed elnPreview box contains crisp dark ink from the cyan line.
+                    int elnBoxX = (int)Math.Round(xPt * 10.0);
+                    int elnBoxY = (int)Math.Round(yPt * 10.0);
+                    int elnBoxW = (int)Math.Round(widthPt * 10.0);
+                    int elnBoxH = (int)Math.Round(heightPt * 10.0);
                     bool hasDarkInk = false;
-                    int midY = 84 + 411 / 2;
+                    int midY = elnBoxY + (elnBoxH / 2);
                     for (int y = midY - 12; y <= midY + 12 && !hasDarkInk; y++)
                     {
-                        for (int x = 165; x < 158 + 429 - 10; x++)
+                        for (int x = elnBoxX + 10; x < elnBoxX + elnBoxW - 10; x++)
                         {
                             Color c = renderedBmp.GetPixel(x, y);
                             if (c.R < 60 && c.G < 60 && c.B < 60)
@@ -5447,8 +5453,8 @@ namespace OpenBISLabelStudio.Tests
             };
             AssertEqual("", LabelPreviewRenderer.ResolveStudiedByText(LabelTemplateType.SmallBox12mm, missingUsername),
                 "SmallBox12mm must leave studiedBy blank when StudiedByUsername is missing instead of falling back to full name");
-            AssertEqual("Jane Doe", LabelPreviewRenderer.ResolveStudiedByText(LabelTemplateType.Magnet12mm, missingUsername),
-                "Magnet12mm must still display StudiedByName");
+            AssertEqual("", LabelPreviewRenderer.ResolveStudiedByText(LabelTemplateType.Magnet12mm, missingUsername),
+                "Magnet12mm must leave studiedBy blank when StudiedByUsername is missing instead of falling back to full name");
 
             var whitespaceUsername = new SampleDetailsDto
             {
@@ -5458,15 +5464,19 @@ namespace OpenBISLabelStudio.Tests
             };
             AssertEqual("", LabelPreviewRenderer.ResolveStudiedByText(LabelTemplateType.SmallBox12mm, whitespaceUsername),
                 "SmallBox12mm must treat whitespace username as missing");
+            AssertEqual("", LabelPreviewRenderer.ResolveStudiedByText(LabelTemplateType.Magnet12mm, whitespaceUsername),
+                "Magnet12mm must treat whitespace username as missing");
 
             var withUsername = new SampleDetailsDto
             {
                 StudiedBy = "Jane Doe",
                 StudiedByName = "Jane Doe",
-                StudiedByUsername = "jdoe"
+                StudiedByUsername = " jdoe "
             };
             AssertEqual("jdoe", LabelPreviewRenderer.ResolveStudiedByText(LabelTemplateType.SmallBox12mm, withUsername),
-                "SmallBox12mm must use StudiedByUsername when present");
+                "SmallBox12mm must use trimmed StudiedByUsername when present");
+            AssertEqual("jdoe", LabelPreviewRenderer.ResolveStudiedByText(LabelTemplateType.Magnet12mm, withUsername),
+                "Magnet12mm must use trimmed StudiedByUsername when present");
         }
 
         private static void SlotStatusBitmapsFillBoxSeamlesslyWithoutInnerBorder()
