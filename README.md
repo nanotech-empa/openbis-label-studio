@@ -86,7 +86,7 @@ Your openBIS object types load automatically in the table.
 4. Click **Next >**.
 
 ### 3. Printer Routing
-1. Select the Windows Brother PT-P700 printer queue for each of the three label slots:
+1. Select the installed Windows printer queue for each of the three label slots (all Windows printers are listed, regardless of how they are named on your PC):
    - **Small Box (12mm)**
    - **Magnet (12mm)**
    - **Flask (24mm)**

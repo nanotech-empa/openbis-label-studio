@@ -597,10 +597,10 @@ namespace OpenBISLabelStudio
                 ? "Brother PT-P700 (Kopie 2)"
                 : printers.FlaskPrinter.Trim();
 
-            if (!printers.HasInstalledBrotherPrinters)
+            if (!printers.HasInstalledPrinters)
             {
                 lblNoPrintersWarning.Visible = true;
-                lblNoPrintersWarning.Text = "No Brother PT-P700 printers detected — saved/default Brother PT-P700 printer names will be kept.";
+                lblNoPrintersWarning.Text = "No Windows printers detected — saved/default printer names will be kept.";
             }
             else
             {

@@ -1429,7 +1429,7 @@ namespace OpenBISLabelStudio.Backend.Services
                 ? _installedPrintersProvider()
                 : GetSystemInstalledPrinters();
 
-            (List<string> printers, bool hasInstalledBrotherPrinters) = AppConfigService.ResolveBrotherPrinterDropdownItems(
+            (List<string> printers, bool hasInstalledPrinters) = AppConfigService.ResolvePrinterDropdownItems(
                 rawPrinters,
                 savedOrActiveConfig);
 
@@ -1451,7 +1451,7 @@ namespace OpenBISLabelStudio.Backend.Services
             return new PrinterDropdownState
             {
                 AvailablePrinters = printers.AsReadOnly(),
-                HasInstalledBrotherPrinters = hasInstalledBrotherPrinters,
+                HasInstalledPrinters = hasInstalledPrinters,
                 SmallBoxSelectedIndex = boxIdx,
                 MagnetSelectedIndex = magnetIdx,
                 FlaskSelectedIndex = flaskIdx,

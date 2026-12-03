@@ -119,12 +119,12 @@ namespace OpenBISLabelStudio.Backend.Contracts
     }
 
     /// <summary>
-    /// Brother PT-P700 dropdown items and pre-resolved queue selections.
+    /// Printer dropdown items and pre-resolved queue selections.
     /// </summary>
     public sealed class PrinterDropdownState
     {
         public IReadOnlyList<string> AvailablePrinters { get; set; } = Array.Empty<string>();
-        public bool HasInstalledBrotherPrinters { get; set; }
+        public bool HasInstalledPrinters { get; set; }
         public string SmallBoxPrinter { get; set; } = "";
         public string MagnetPrinter { get; set; } = "";
         public string FlaskPrinter { get; set; } = "";

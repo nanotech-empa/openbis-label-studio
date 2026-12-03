@@ -255,10 +255,9 @@ namespace OpenBISLabelStudio.Services
         }
 
         /// <summary>
-        /// Filters installed or configured printer names to only Brother PT-P700 queues
-        /// (trimmed, case-insensitive distinct).
+        /// Normalizes printer names to distinct non-empty trimmed entries sorted alphabetically.
         /// </summary>
-        public static List<string> FilterBrotherPtP700Printers(IEnumerable<string>? printers)
+        public static List<string> NormalizePrinterNames(IEnumerable<string>? printers)
         {
             if (printers == null)
             {
@@ -268,42 +267,43 @@ namespace OpenBISLabelStudio.Services
             return printers
                 .Where(p => !string.IsNullOrWhiteSpace(p))
                 .Select(p => p.Trim())
-                .Where(p => p.Contains("Brother PT-P700", StringComparison.OrdinalIgnoreCase))
                 .Distinct(StringComparer.OrdinalIgnoreCase)
+                .OrderBy(p => p, StringComparer.CurrentCultureIgnoreCase)
                 .ToList();
         }
 
         /// <summary>
-        /// Resolves the Brother PT-P700 dropdown item list and indicates whether any matching
-        /// Brother PT-P700 queue is currently installed on the system.
+        /// Resolves the printer dropdown item list from all installed Windows printers (regardless of
+        /// printer name) and indicates whether any printer is currently installed on the system.
+        /// Falls back to saved or default printer names only when zero Windows printers exist.
         /// </summary>
-        public static (List<string> Items, bool HasInstalledBrotherPrinters) ResolveBrotherPrinterDropdownItems(
+        public static (List<string> Items, bool HasInstalledPrinters) ResolvePrinterDropdownItems(
             IEnumerable<string>? installedPrinters,
             PrinterConfig? savedOrActiveConfig)
         {
-            List<string> installedBrother = FilterBrotherPtP700Printers(installedPrinters);
-            if (installedBrother.Count > 0)
+            List<string> installed = NormalizePrinterNames(installedPrinters);
+            if (installed.Count > 0)
             {
-                return (installedBrother, true);
+                return (installed, true);
             }
 
-            List<string> savedBrother = savedOrActiveConfig == null
+            List<string> saved = savedOrActiveConfig == null
                 ? new List<string>()
-                : FilterBrotherPtP700Printers(new[]
+                : NormalizePrinterNames(new[]
                 {
                     savedOrActiveConfig.SmallBoxPrinter,
                     savedOrActiveConfig.MagnetPrinter,
                     savedOrActiveConfig.FlaskPrinter
                 });
 
-            if (savedBrother.Count > 0)
+            if (saved.Count > 0)
             {
-                return (savedBrother, false);
+                return (saved, false);
             }
 
             PrinterConfig defaults = CreateDefaultPrinterConfig();
             return (
-                FilterBrotherPtP700Printers(new[]
+                NormalizePrinterNames(new[]
                 {
                     defaults.SmallBoxPrinter,
                     defaults.MagnetPrinter,

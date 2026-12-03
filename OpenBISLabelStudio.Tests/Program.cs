@@ -716,11 +716,21 @@ namespace OpenBISLabelStudio.Tests
                     new[] { "OneNote (Desktop)", @"\\emp-ps2\FollowMe" }),
                 "Should return null when neither Brother nor Microsoft Print to PDF is installed");
 
-            List<string> filteredBrother = AppConfigService.FilterBrotherPtP700Printers(
-                new[] { "OneNote (Desktop)", "Brother PT-P700", "Microsoft Print to PDF", "Brother PT-P700 (Kopie 1)", @"\\emp-ps2\FollowMe" });
-            AssertEqual(2, filteredBrother.Count, "Printer filter must keep only Brother PT-P700 queues");
-            AssertEqual("Brother PT-P700", filteredBrother[0], "Expected first Brother PT-P700 printer");
-            AssertEqual("Brother PT-P700 (Kopie 1)", filteredBrother[1], "Expected second Brother PT-P700 printer");
+            (List<string> allPrinters, bool hasInstalled) = AppConfigService.ResolvePrinterDropdownItems(
+                new[] { "OneNote (Desktop)", "Lab 12mm Label", "Microsoft Print to PDF", "lab 12mm label", "P700 24mm" },
+                savedOrActiveConfig: null);
+            AssertTrue(hasInstalled, "Any installed Windows printer must set HasInstalledPrinters = true");
+            AssertEqual(4, allPrinters.Count, "Printer dropdown must include all distinct installed Windows printers regardless of name");
+            AssertEqual("Lab 12mm Label", allPrinters[0], "Installed printers should be sorted alphabetically (0)");
+            AssertEqual("Microsoft Print to PDF", allPrinters[1], "Installed printers should be sorted alphabetically (1)");
+            AssertEqual("OneNote (Desktop)", allPrinters[2], "Installed printers should be sorted alphabetically (2)");
+            AssertEqual("P700 24mm", allPrinters[3], "Installed printers should be sorted alphabetically (3)");
+
+            (List<string> fallbackPrinters, bool hasInstalledWhenEmpty) = AppConfigService.ResolvePrinterDropdownItems(
+                Array.Empty<string>(),
+                new PrinterConfig { SmallBoxPrinter = "Custom Box", MagnetPrinter = "Custom Magnet", FlaskPrinter = "Custom Flask" });
+            AssertFalse(hasInstalledWhenEmpty, "Zero installed printers must set HasInstalledPrinters = false");
+            AssertEqual(3, fallbackPrinters.Count, "Zero installed printers must fall back to saved printer names");
 
             // Test unit parsing (mm, portrait) and non-mutating temp .lbx rewrite.
             WithTempDir(tempRoot =>
@@ -1079,16 +1089,16 @@ namespace OpenBISLabelStudio.Tests
                 });
                 configService.SavePrinterConfig(new PrinterConfig
                 {
-                    SmallBoxPrinter = "Brother PT-P700 (Custom Box)",
-                    MagnetPrinter = "Brother PT-P700 (Custom Magnet)",
-                    FlaskPrinter = "Brother PT-P700 (Custom Flask)"
+                    SmallBoxPrinter = "Lab 12mm Box",
+                    MagnetPrinter = "Lab 12mm Magnet",
+                    FlaskPrinter = "Lab 24mm Flask"
                 });
 
                 using (var settingsBackend = new LabelStudioBackend(
                     configService,
                     client,
                     renderer,
-                    installedPrintersProvider: () => new[] { "OneNote (Desktop)", "Microsoft Print to PDF" }))
+                    installedPrintersProvider: () => new[] { "Lab 24mm Flask", "OneNote (Desktop)", "Lab 12mm Box", "Microsoft Print to PDF", "Lab 12mm Magnet" }))
                 using (var settingsForm = new SetupSettingsForm(
                     settingsBackend,
                     SetupDialogMode.Settings,
@@ -1105,15 +1115,16 @@ namespace OpenBISLabelStudio.Tests
                     AssertFalse(prgConn.Visible, "Connection loading bar should start hidden");
                     ShowOffscreen(settingsForm);
                     var warningLabel = FindControl<Label>(settingsForm, "lblNoPrintersWarning");
-                    AssertTrue(warningLabel.Visible, "Zero-Brother-printer warning label must be visible when only non-Brother printers exist");
+                    AssertFalse(warningLabel.Visible, "Zero-printer warning must be hidden when Windows printers are installed even without 'Brother' in the name");
 
                     var cmbBox = FindControl<ComboBox>(settingsForm, "cmbSmallBoxPrinter");
                     var cmbMagnet = FindControl<ComboBox>(settingsForm, "cmbMagnetPrinter");
                     var cmbFlask = FindControl<ComboBox>(settingsForm, "cmbFlaskPrinter");
-                    AssertEqual("Brother PT-P700 (Custom Box)", cmbBox.Text, "SmallBox printer should keep configured Brother name");
-                    AssertEqual("Brother PT-P700 (Custom Magnet)", cmbMagnet.Text, "Magnet printer should keep configured Brother name");
-                    AssertEqual("Brother PT-P700 (Custom Flask)", cmbFlask.Text, "Flask printer should keep configured Brother name");
-                    AssertFalse(cmbBox.Items.Contains("Microsoft Print to PDF"), "Non-Brother printers must never appear in Printer dropdown");
+                    AssertEqual(5, cmbBox.Items.Count, "Printer dropdown must expose all installed Windows printers");
+                    AssertTrue(cmbBox.Items.Contains("Microsoft Print to PDF"), "All installed Windows printers must appear in Printer dropdown");
+                    AssertEqual("Lab 12mm Box", cmbBox.Text, "SmallBox printer should select configured custom printer name");
+                    AssertEqual("Lab 12mm Magnet", cmbMagnet.Text, "Magnet printer should select configured custom printer name");
+                    AssertEqual("Lab 24mm Flask", cmbFlask.Text, "Flask printer should select configured custom printer name");
                 }
             });
         }
@@ -1603,12 +1614,12 @@ namespace OpenBISLabelStudio.Tests
                 var offlineClient = new OpenBisClient(tempRoot, "nonexistent-python-binary-xyz");
                 var renderer = new LabelPreviewRenderer(configService);
 
-                // 1. Verify safe startup with zero Brother PT-P700 printers and cached types shown alongside non-fatal notice.
+                // 1. Verify safe startup with zero installed printers and cached types shown alongside non-fatal notice.
                 using (var zeroPrinterBackend = new LabelStudioBackend(
                     configService,
                     offlineClient,
                     renderer,
-                    installedPrintersProvider: () => new[] { "OneNote (Desktop)", "Microsoft Print to PDF" }))
+                    installedPrintersProvider: () => Array.Empty<string>()))
                 using (var zeroPrinterForm = new Form1(zeroPrinterBackend))
                 {
                     ShowOffscreen(zeroPrinterForm);
@@ -1624,25 +1635,24 @@ namespace OpenBISLabelStudio.Tests
                     AssertEqual(3, cmbTypes.Items.Count, "Expected placeholder plus 2 cached types in dropdown");
                     AssertTrue(lblNotice.Visible && !string.IsNullOrWhiteSpace(lblNotice.Text),
                         "Expected non-fatal notice banner when startup type refresh fails");
-                    AssertEqual("Brother PT-P700 (A)", cmbBox.SelectedItem?.ToString(), "Zero-Brother-printer fallback should preserve SmallBoxPrinter");
-                    AssertEqual("Brother PT-P700 (B)", cmbMagnet.SelectedItem?.ToString(), "Zero-Brother-printer fallback should preserve MagnetPrinter");
-                    AssertEqual("Brother PT-P700 (C)", cmbFlask.SelectedItem?.ToString(), "Zero-Brother-printer fallback should preserve FlaskPrinter");
-                    AssertFalse(cmbBox.Items.Contains("Microsoft Print to PDF"), "Main form printer dropdown must exclude non-Brother printers");
+                    AssertEqual("Brother PT-P700 (A)", cmbBox.SelectedItem?.ToString(), "Zero-printer fallback should preserve SmallBoxPrinter");
+                    AssertEqual("Brother PT-P700 (B)", cmbMagnet.SelectedItem?.ToString(), "Zero-printer fallback should preserve MagnetPrinter");
+                    AssertEqual("Brother PT-P700 (C)", cmbFlask.SelectedItem?.ToString(), "Zero-printer fallback should preserve FlaskPrinter");
                 }
 
-                // 2. Verify initial mismatch does not overwrite disk during startup population, and manual selection immediately persists.
+                // 2. Verify all installed Windows printers (including non-Brother lab names) appear, initial mismatch does not overwrite disk, and manual selection immediately persists.
                 configService.SavePrinterConfig(new PrinterConfig
                 {
-                    SmallBoxPrinter = "Missing Brother PT-P700",
-                    MagnetPrinter = "Brother PT-P700 (B)",
-                    FlaskPrinter = "Brother PT-P700 (C)"
+                    SmallBoxPrinter = "Missing Lab Printer",
+                    MagnetPrinter = "Lab Printer (B)",
+                    FlaskPrinter = "Lab Printer (C)"
                 });
 
                 using (var printerBackend = new LabelStudioBackend(
                     configService,
                     offlineClient,
                     renderer,
-                    installedPrintersProvider: () => new[] { "Microsoft Print to PDF", "Brother PT-P700 (A)", "Brother PT-P700 (B)", "Brother PT-P700 (C)" }))
+                    installedPrintersProvider: () => new[] { "Microsoft Print to PDF", "Lab Printer (A)", "Lab Printer (B)", "Lab Printer (C)" }))
                 using (var form = new Form1(printerBackend))
                 {
                     ShowOffscreen(form);
@@ -1651,23 +1661,24 @@ namespace OpenBISLabelStudio.Tests
                     var cmbMagnet = FindControl<ComboBox>(form, "magnetPrinterComboBox");
                     var cmbFlask = FindControl<ComboBox>(form, "flaskPrinterComboBox");
 
-                    AssertEqual(3, cmbBox.Items.Count, "Dropdown should contain only the 3 Brother PT-P700 queues");
-                    AssertEqual("Brother PT-P700 (A)", cmbBox.SelectedItem?.ToString(), "Initial SmallBoxPrinter fallback selection mismatch");
-                    AssertEqual("Brother PT-P700 (B)", cmbMagnet.SelectedItem?.ToString(), "Initial MagnetPrinter selection mismatch");
-                    AssertEqual("Brother PT-P700 (C)", cmbFlask.SelectedItem?.ToString(), "Initial FlaskPrinter selection mismatch");
-                    AssertEqual("Missing Brother PT-P700", configService.LoadPrinterConfig()!.SmallBoxPrinter,
+                    AssertEqual(4, cmbBox.Items.Count, "Dropdown should contain all 4 installed Windows printers");
+                    AssertTrue(cmbBox.Items.Contains("Microsoft Print to PDF"), "Main form printer dropdown must include all installed Windows printers");
+                    AssertEqual("Lab Printer (A)", cmbBox.SelectedItem?.ToString(), "Initial SmallBoxPrinter fallback selection mismatch");
+                    AssertEqual("Lab Printer (B)", cmbMagnet.SelectedItem?.ToString(), "Initial MagnetPrinter selection mismatch");
+                    AssertEqual("Lab Printer (C)", cmbFlask.SelectedItem?.ToString(), "Initial FlaskPrinter selection mismatch");
+                    AssertEqual("Missing Lab Printer", configService.LoadPrinterConfig()!.SmallBoxPrinter,
                         "Startup printer fallback must not overwrite config/printers_config.json before manual selection");
 
-                    cmbBox.SelectedIndex = 1;    // Brother PT-P700 (B)
-                    cmbMagnet.SelectedIndex = 2; // Brother PT-P700 (C)
-                    cmbFlask.SelectedIndex = 0;  // Brother PT-P700 (A)
+                    cmbBox.SelectedIndex = 1;    // Lab Printer (B)
+                    cmbMagnet.SelectedIndex = 2; // Lab Printer (C)
+                    cmbFlask.SelectedIndex = 0;  // Lab Printer (A)
                 }
 
                 PrinterConfig? persisted = configService.LoadPrinterConfig();
                 AssertNotNull(persisted, "PrinterConfig should exist after auto-save");
-                AssertEqual("Brother PT-P700 (B)", persisted!.SmallBoxPrinter, "Auto-saved SmallBoxPrinter mismatch");
-                AssertEqual("Brother PT-P700 (C)", persisted.MagnetPrinter, "Auto-saved MagnetPrinter mismatch");
-                AssertEqual("Brother PT-P700 (A)", persisted.FlaskPrinter, "Auto-saved FlaskPrinter mismatch");
+                AssertEqual("Lab Printer (B)", persisted!.SmallBoxPrinter, "Auto-saved SmallBoxPrinter mismatch");
+                AssertEqual("Lab Printer (C)", persisted.MagnetPrinter, "Auto-saved MagnetPrinter mismatch");
+                AssertEqual("Lab Printer (A)", persisted.FlaskPrinter, "Auto-saved FlaskPrinter mismatch");
             });
         }
 
@@ -2258,8 +2269,8 @@ namespace OpenBISLabelStudio.Tests
                 AssertEqual(1, ready.ConfiguredTypes.Count, "Expected 1 configured type");
                 AssertEqual("CRYSTAL", ready.ConfiguredTypes[0].Code, "Configured type code mismatch");
                 AssertTrue(ready.ConfiguredTypes[0].IsMoleculeProfile, "Expected Molecule profile on CRYSTAL");
-                AssertEqual(1, ready.Printers.AvailablePrinters.Count, "Non-Brother printers must be filtered out of PrinterDropdownState");
-                AssertTrue(ready.Printers.HasInstalledBrotherPrinters, "Installed Brother printer should set HasInstalledBrotherPrinters");
+                AssertEqual(2, ready.Printers.AvailablePrinters.Count, "All installed Windows printers must be included in PrinterDropdownState");
+                AssertTrue(ready.Printers.HasInstalledPrinters, "Installed printers should set HasInstalledPrinters");
 
                 // Verify GetSettingsSnapshotAsync & FetchAndMergeServerTypesAsync
                 SettingsSnapshotDto snapshot = backend.GetSettingsSnapshotAsync().GetAwaiter().GetResult();
@@ -2427,7 +2438,7 @@ namespace OpenBISLabelStudio.Tests
                     Printers = new PrinterDropdownState
                     {
                         AvailablePrinters = new[] { "Brother PT-P700", "Brother PT-P700 (Kopie 1)" },
-                        HasInstalledBrotherPrinters = true,
+                        HasInstalledPrinters = true,
                         SmallBoxPrinter = "Brother PT-P700",
                         MagnetPrinter = "Brother PT-P700 (Kopie 1)",
                         FlaskPrinter = "Brother PT-P700",
@@ -2490,7 +2501,7 @@ namespace OpenBISLabelStudio.Tests
                     Printers = new PrinterDropdownState
                     {
                         AvailablePrinters = new[] { "Brother PT-P700", "Brother PT-P700 (Kopie 1)" },
-                        HasInstalledBrotherPrinters = true,
+                        HasInstalledPrinters = true,
                         SmallBoxPrinter = "Brother PT-P700",
                         MagnetPrinter = "Brother PT-P700 (Kopie 1)",
                         FlaskPrinter = "Brother PT-P700",
